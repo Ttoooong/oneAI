@@ -1,0 +1,269 @@
+/**
+ * 领域类型定义，与 Java 端 contract 模块保持一致。
+ */
+
+export interface UserView {
+  id: string
+  email: string
+  displayName: string
+  role: string
+}
+
+export interface TenantView {
+  id: string
+  name: string
+  slug: string
+}
+
+export interface AuthView {
+  token: string
+  user: UserView
+  tenant: TenantView
+}
+
+export interface KbSettings {
+  chunkMode: string
+  chunkSize: number
+  delimiter: string
+  overlap: number
+  trainingMode: string
+  searchMode: string
+  topK: number
+  similarity: number
+  rerank: boolean
+  queryExtension: boolean
+}
+
+export interface KbView {
+  id: string
+  name: string
+  description: string | null
+  type: string
+  parentId: string | null
+  documentCount: number
+  chunkCount: number
+  settings: KbSettings
+  tags: string[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface DocumentView {
+  id: string
+  name: string
+  status: string
+  chunkCount: number
+  sourceType: string | null
+  fileId: string | null
+  type: string
+  folderId: string | null
+  tags: string[]
+  errorMessage: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ChunkView {
+  id: string
+  documentId: string
+  seq: number
+  content: string
+  question: string | null
+  tokenCount: number
+  enabled: boolean
+  createdAt: string
+}
+
+export interface KbMember {
+  id: string
+  userId: string
+  email: string
+  displayName: string
+  role: string
+  createdAt: string
+}
+
+export interface SearchHit {
+  chunkId: string
+  documentId: string
+  documentName: string
+  content: string
+  question: string | null
+  score: number
+  source: string
+}
+
+export interface SearchResponse {
+  hits: SearchHit[]
+  mode: string
+  durationMs: number
+}
+
+export interface ChatSession {
+  id: string
+  title: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ChatMessage {
+  id: string
+  role: string
+  content: string
+  createdAt: string
+}
+
+export interface Citation {
+  chunkId: string
+  documentId: string
+  documentName: string
+  snippet: string
+  score: number
+}
+
+export interface ApiKeyView {
+  id: string
+  name: string
+  prefix: string
+  createdAt: string
+  lastUsedAt: string | null
+}
+
+export interface CreatedApiKey {
+  id: string
+  name: string
+  prefix: string
+  plainKey: string
+  createdAt: string
+}
+
+export interface UsageSummary {
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+  requestCount: number
+  since: string
+}
+
+export interface UsageItem {
+  id: string
+  kind: string
+  model: string
+  promptTokens: number
+  completionTokens: number
+  createdAt: string
+}
+
+export interface UsageResponse {
+  summary: UsageSummary
+  items: UsageItem[]
+}
+
+/** 编排平台：应用、工作流、Agent、MCP、技能。 */
+export interface StudioApp {
+  id: string
+  name: string
+  type: string
+  description: string | null
+  icon: string | null
+  published: boolean
+  config: Record<string, any>
+  createdAt: string
+  updatedAt: string
+}
+
+export interface WorkflowNode {
+  id: string
+  type: string
+  name: string
+  x: number
+  y: number
+  config: Record<string, any>
+}
+
+export interface WorkflowEdge {
+  id: string
+  source: string
+  target: string
+  sourceHandle?: string | null
+}
+
+export interface WorkflowGraph {
+  nodes: WorkflowNode[]
+  edges: WorkflowEdge[]
+}
+
+export interface WorkflowStep {
+  nodeId: string
+  nodeName: string
+  type: string
+  status: string
+  input: string
+  output: string
+  durationMs: number
+}
+
+export interface WorkflowRun {
+  id: string
+  status: string
+  input: string
+  output: string
+  steps: WorkflowStep[]
+  error: string | null
+  durationMs: number
+  startedAt: string
+}
+
+export interface McpTool {
+  name: string
+  description: string
+  inputSchema: Record<string, any>
+}
+
+export interface McpServer {
+  id: string
+  name: string
+  endpoint: string
+  transport: string
+  enabled: boolean
+  status: string
+  lastError: string | null
+  tools: McpTool[]
+  headers: Record<string, string>
+  createdAt: string
+}
+
+export interface SkillParam {
+  name: string
+  type: string
+  description: string
+  required: boolean
+}
+
+export interface Skill {
+  id: string
+  name: string
+  description: string | null
+  category: string
+  prompt: string
+  params: SkillParam[]
+  enabled: boolean
+  builtin: boolean
+  usageCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface StudioOverview {
+  knowledgeBases: number
+  documents: number
+  apps: number
+  chats: number
+  workflows: number
+  agents: number
+  mcpServers: number
+  skills: number
+  workflowRuns: number
+  usage: UsageSummary
+  recentApps: StudioApp[]
+}

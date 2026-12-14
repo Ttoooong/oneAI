@@ -1,0 +1,327 @@
+<template>
+  <div>
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">{{ name || 'Agent 配置' }}</h1>
+        <p class="page-sub">左侧保存后立即生效，右侧可直接预览对话效果。</p>
+      </div>
+      <div class="row">
+        <RouterLink to="/agents" class="btn btn-sm">返回</RouterLink>
+        <button class="btn btn-sm btn-primary" :disabled="saving" @click="save">
+          <span v-if="saving" class="spinner" /><span v-else>保存配置</span>
+        </button>
+      </div>
+    </div>
+
+    <div v-if="error" class="alert alert-error">{{ error }}</div>
+    <div v-if="savedTip" class="alert alert-success">{{ savedTip }}</div>
+
+    <div class="agent-layout">
+      <div class="card card-pad">
+        <div class="field">
+          <label>名称</label>
+          <input v-model="name" class="input" />
+        </div>
+        <div class="field">
+          <label>系统提示词</label>
+          <textarea v-model="systemPrompt" class="textarea" rows="6" />
+        </div>
+        <div class="field">
+          <label>绑定知识库</label>
+          <div v-if="!knowledgeBases.length" class="muted">还没有知识库，可先到知识库平台创建。</div>
+          <label v-for="kb in knowledgeBases" :key="kb.id" class="check-row">
+            <input type="checkbox" :checked="kbIds.includes(kb.id)" @change="toggle(kbIds, kb.id)" />
+            {{ kb.name }}
+          </label>
+        </div>
+        <div class="field">
+          <label>启用技能</label>
+          <div v-if="!skills.length" class="muted">暂无可选技能。</div>
+          <label v-for="skill in skills" :key="skill.id" class="check-row">
+            <input type="checkbox" :checked="skillIds.includes(skill.id)" @change="toggle(skillIds, skill.id)" />
+            {{ skill.name }}
+            <span class="muted">· {{ skill.category }}</span>
+          </label>
+        </div>
+        <div class="field">
+          <label>挂载 MCP 服务器</label>
+          <div v-if="!mcpServers.length" class="muted">
+            还没有 MCP 服务器，可先到 MCP Hub 注册（内置工具集地址：<code>/mcp</code>）。
+          </div>
+          <label v-for="server in mcpServers" :key="server.id" class="check-row">
+            <input type="checkbox" :checked="mcpIds.includes(server.id)" @change="toggle(mcpIds, server.id)" />
+            {{ server.name }}
+            <span class="muted">· {{ server.tools.length }} 个工具</span>
+          </label>
+        </div>
+        <div class="muted">
+          工具调用方式：在对话框输入 <code>/tool 工具名 {"参数":"值"}</code>，服务端会执行工具并把结果并入上下文。
+        </div>
+      </div>
+
+      <div class="card preview">
+        <div class="preview-head">
+          <span>预览对话</span>
+          <span class="space" />
+          <button class="btn btn-sm" :disabled="streaming" @click="clearChat">清空</button>
+        </div>
+        <div class="messages">
+          <div v-if="!messages.length" class="empty">发送一条消息试试，例如「介绍一下你自己」。</div>
+          <div v-for="(message, index) in messages" :key="index" class="msg" :class="message.role">
+            <div class="msg-role">{{ message.role === 'user' ? '我' : 'Agent' }}</div>
+            <div class="msg-body">{{ message.content || (streaming ? '…' : '') }}</div>
+            <div v-if="message.citations?.length" class="cites">
+              <div v-for="(cite, i) in message.citations" :key="i" class="cite">
+                [{{ i + 1 }}] {{ cite.documentName }} · {{ cite.snippet }}
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <textarea
+            v-model="draft"
+            class="textarea"
+            rows="2"
+            placeholder="输入问题，Ctrl+Enter 发送"
+            @keydown.ctrl.enter.prevent="send"
+          />
+          <button class="btn btn-primary" :disabled="streaming || !draft.trim()" @click="send">
+            <span v-if="streaming" class="spinner" /><span v-else>发送</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
+import { get, getToken } from '@/api/client'
+import { studioApi } from '@/api/studio'
+import { streamChat } from '@/api/sse'
+import type { Citation, KbView, McpServer, Skill, StudioApp } from '@/api/types'
+
+interface PreviewMessage {
+  role: 'user' | 'assistant'
+  content: string
+  citations?: Citation[]
+}
+
+const route = useRoute()
+const appId = computed(() => String(route.params.appId || ''))
+
+const app = ref<StudioApp | null>(null)
+const name = ref('')
+const systemPrompt = ref('')
+const kbIds = ref<string[]>([])
+const skillIds = ref<string[]>([])
+const mcpIds = ref<string[]>([])
+
+const knowledgeBases = ref<KbView[]>([])
+const skills = ref<Skill[]>([])
+const mcpServers = ref<McpServer[]>([])
+
+const saving = ref(false)
+const error = ref('')
+const savedTip = ref('')
+
+const messages = ref<PreviewMessage[]>([])
+const draft = ref('')
+const streaming = ref(false)
+
+async function load() {
+  error.value = ''
+  try {
+    const [detail, kbs, skillList, servers] = await Promise.all([
+      studioApi.app(appId.value),
+      get<KbView[]>('/knowledge-bases').catch(() => [] as KbView[]),
+      studioApi.skills().catch(() => [] as Skill[]),
+      studioApi.mcpServers().catch(() => [] as McpServer[])
+    ])
+    app.value = detail
+    name.value = detail.name
+    systemPrompt.value = String(detail.config?.systemPrompt || '')
+    kbIds.value = arrayOf(detail.config?.knowledgeBaseIds)
+    skillIds.value = arrayOf(detail.config?.skillIds)
+    mcpIds.value = arrayOf(detail.config?.mcpServerIds)
+    knowledgeBases.value = kbs
+    skills.value = skillList
+    mcpServers.value = servers
+  } catch (err) {
+    error.value = (err as Error).message
+  }
+}
+
+function arrayOf(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(String) : []
+}
+
+function toggle(list: string[], id: string) {
+  const index = list.indexOf(id)
+  if (index >= 0) {
+    list.splice(index, 1)
+  } else {
+    list.push(id)
+  }
+}
+
+async function save() {
+  saving.value = true
+  error.value = ''
+  savedTip.value = ''
+  try {
+    const config = {
+      ...(app.value?.config || {}),
+      systemPrompt: systemPrompt.value,
+      knowledgeBaseIds: kbIds.value,
+      skillIds: skillIds.value,
+      mcpServerIds: mcpIds.value
+    }
+    const updated = await studioApi.updateApp(appId.value, { name: name.value, config })
+    app.value = updated
+    savedTip.value = '配置已保存'
+    window.setTimeout(() => {
+      savedTip.value = ''
+    }, 2000)
+  } catch (err) {
+    error.value = (err as Error).message
+  } finally {
+    saving.value = false
+  }
+}
+
+function clearChat() {
+  messages.value = []
+}
+
+async function send() {
+  const text = draft.value.trim()
+  if (!text || streaming.value) {
+    return
+  }
+  draft.value = ''
+  const history = messages.value.map((message) => ({ role: message.role, content: message.content }))
+  messages.value.push({ role: 'user', content: text })
+  messages.value.push({ role: 'assistant', content: '', citations: [] })
+  const target = messages.value[messages.value.length - 1]
+  streaming.value = true
+
+  try {
+    await streamChat(
+      `/api/v1/studio/apps/${appId.value}/completions`,
+      { message: text, history },
+      getToken(),
+      {
+        onCitations: (citations) => {
+          target.citations = citations as Citation[]
+        },
+        onDelta: (delta) => {
+          target.content += delta
+        },
+        onError: (message) => {
+          error.value = message
+        }
+      }
+    )
+  } catch (err) {
+    error.value = (err as Error).message
+  } finally {
+    streaming.value = false
+  }
+}
+
+watch(
+  () => route.params.appId,
+  () => load()
+)
+
+onMounted(load)
+</script>
+
+<style scoped>
+.agent-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 380px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  padding: 3px 0;
+}
+
+.preview {
+  display: flex;
+  flex-direction: column;
+  min-height: 520px;
+}
+
+.preview-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 460px;
+}
+
+.msg-role {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 3px;
+}
+
+.msg-body {
+  white-space: pre-wrap;
+  font-size: 14px;
+  background: #f5f7fa;
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.msg.user .msg-body {
+  background: #eaf1fd;
+}
+
+.cites {
+  margin-top: 6px;
+}
+
+.cite {
+  font-size: 12px;
+  color: var(--text-muted);
+  border-left: 2px solid var(--border);
+  padding-left: 8px;
+  margin-top: 4px;
+}
+
+.composer {
+  display: flex;
+  gap: 10px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  align-items: flex-end;
+}
+
+@media (max-width: 1200px) {
+  .agent-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

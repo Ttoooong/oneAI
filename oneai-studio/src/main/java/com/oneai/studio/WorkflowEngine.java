@@ -1,0 +1,805 @@
+package com.oneai.studio;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.oneai.ai.ChatModel;
+import com.oneai.ai.ModelMessage;
+import com.oneai.common.error.ApiException;
+import com.oneai.contract.kb.KbDtos.SearchHit;
+import com.oneai.contract.studio.StudioDtos.WorkflowEdge;
+import com.oneai.contract.studio.StudioDtos.WorkflowNode;
+import com.oneai.contract.studio.StudioDtos.WorkflowRunView;
+import com.oneai.contract.studio.StudioDtos.WorkflowStepView;
+import com.oneai.dal.entity.AppEntity;
+import com.oneai.dal.entity.FileEntity;
+import com.oneai.dal.entity.WorkflowRunEntity;
+import com.oneai.dal.repo.FileRepository;
+import com.oneai.dal.repo.WorkflowRunRepository;
+import com.oneai.kb.RetrievalService;
+import com.oneai.kb.TextExtractor;
+import com.oneai.storage.ObjectStorage;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import javax.script.Bindings;
+import javax.script.ScriptEngine;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+/**
+ * 工作流执行引擎。
+ *
+ * <p>画布以「节点 + 边」描述，执行时从开始节点出发沿出边推进；带分支的节点（判断器、分类器、
+ * 用户选择）只沿命中的出边继续。每个节点执行后把结果写入变量表，后续节点用
+ * 节点ID.字段 的形式引用；另外支持 input、var.变量名、global.变量名 与循环内的 item。
+ *
+ * <p>刻意不加事务：一次运行可能包含模型生成、外部 HTTP 调用与代码执行，不能在执行期间占用数据库连接。
+ */
+@Service
+public class WorkflowEngine {
+
+    private static final Logger log = LoggerFactory.getLogger(WorkflowEngine.class);
+
+    private static final int MAX_STEPS = 200;
+    private static final int NODE_TIMEOUT_SECONDS = 60;
+    private static final int MAX_HTTP_CHARS = 4000;
+    private static final int MAX_TEXT_CHARS = 20000;
+    private static final Pattern VARIABLE = Pattern.compile("\\{\\{\\s*([A-Za-z0-9_.\\-]+)\\s*}}");
+
+    private final AppService appService;
+    private final RetrievalService retrievalService;
+    private final ChatModel chatModel;
+    private final McpService mcpService;
+    private final WorkflowRunRepository runRepository;
+    private final FileRepository fileRepository;
+    private final ObjectStorage objectStorage;
+    private final ObjectMapper objectMapper;
+    private final HttpClient httpClient;
+    private final ExecutorService codeExecutor;
+
+    public WorkflowEngine(AppService appService, RetrievalService retrievalService, ChatModel chatModel,
+                          McpService mcpService, WorkflowRunRepository runRepository,
+                          FileRepository fileRepository, ObjectStorage objectStorage,
+                          ObjectMapper objectMapper) {
+        this.appService = appService;
+        this.retrievalService = retrievalService;
+        this.chatModel = chatModel;
+        this.mcpService = mcpService;
+        this.runRepository = runRepository;
+        this.fileRepository = fileRepository;
+        this.objectStorage = objectStorage;
+        this.objectMapper = objectMapper;
+        this.httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+        AtomicInteger counter = new AtomicInteger();
+        this.codeExecutor = Executors.newCachedThreadPool(runnable -> {
+            Thread thread = new Thread(runnable, "workflow-code-" + counter.incrementAndGet());
+            thread.setDaemon(true);
+            return thread;
+        });
+    }
+
+    public WorkflowRunView run(String tenantId, String appId, String input) {
+        AppEntity app = appService.require(tenantId, appId);
+        if (!"WORKFLOW".equals(app.getType())) {
+            throw ApiException.validation("该应用不是工作流类型");
+        }
+        Map<String, Object> config = appService.readJson(app.getConfig());
+        List<WorkflowNode> nodes = nodes(config);
+        List<WorkflowEdge> edges = edges(config);
+        if (nodes.isEmpty()) {
+            throw ApiException.validation("工作流还没有任何节点");
+        }
+
+        Instant startedAt = Instant.now();
+        long begin = System.currentTimeMillis();
+        String runInput = input == null ? "" : input;
+
+        List<WorkflowStepView> steps = new ArrayList<>();
+        Map<String, String> vars = new HashMap<>();
+        vars.put("input", runInput);
+        readAppVariables(config).forEach((key, value) -> vars.put("global." + key, value));
+
+        Map<String, WorkflowNode> nodeById = new LinkedHashMap<>();
+        nodes.forEach(node -> nodeById.put(node.id(), node));
+
+        Deque<String> queue = new ArrayDeque<>();
+        String startId = nodes.stream()
+                .filter(node -> "START".equalsIgnoreCase(node.type()))
+                .map(WorkflowNode::id)
+                .findFirst()
+                .orElse(nodes.get(0).id());
+        queue.add(startId);
+
+        Set<String> executed = new LinkedHashSet<>();
+        String answer = null;
+        String lastText = null;
+        String error = null;
+        int guard = 0;
+
+        try {
+            while (!queue.isEmpty()) {
+                if (++guard > MAX_STEPS) {
+                    throw ApiException.validation("工作流执行步数超过上限，请检查是否存在环");
+                }
+                String nodeId = queue.poll();
+                WorkflowNode node = nodeById.get(nodeId);
+                if (node == null || !executed.add(nodeId) || "COMMENT".equalsIgnoreCase(node.type())) {
+                    continue;
+                }
+                long nodeBegin = System.currentTimeMillis();
+                String nodeInput = describeInput(node, vars, runInput);
+                NodeResult result = executeNode(node, vars, runInput, tenantId, config);
+                int cost = (int) (System.currentTimeMillis() - nodeBegin);
+                steps.add(new WorkflowStepView(node.id(), node.name(), node.type(), "SUCCESS",
+                        truncate(nodeInput, 600), truncate(result.output(), 4000), cost));
+
+                vars.put(node.id() + ".text", result.output());
+                result.vars().forEach((key, value) -> vars.put(node.id() + "." + key, value));
+                vars.putAll(result.writes());
+                if (!result.output().isBlank()) {
+                    lastText = result.output();
+                }
+                if ("ANSWER".equalsIgnoreCase(node.type())) {
+                    answer = result.output();
+                }
+
+                for (WorkflowEdge edge : edges) {
+                    if (!edge.source().equals(node.id())) {
+                        continue;
+                    }
+                    // 带分支的节点只沿命中分支继续；未声明句柄的边保持兼容，继续执行。
+                    if (result.branch() != null && edge.sourceHandle() != null
+                            && !edge.sourceHandle().equals(result.branch())) {
+                        continue;
+                    }
+                    queue.add(edge.target());
+                }
+            }
+        } catch (Exception ex) {
+            error = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
+            log.warn("workflow run failed app={}", appId, ex);
+        }
+
+        String output = answer != null ? answer : (lastText == null ? "" : lastText);
+        int duration = (int) (System.currentTimeMillis() - begin);
+        String status = error == null ? "SUCCESS" : "FAILED";
+
+        WorkflowRunEntity entity = new WorkflowRunEntity();
+        entity.setId(UUID.randomUUID().toString());
+        entity.setTenantId(tenantId);
+        entity.setAppId(appId);
+        entity.setStatus(status);
+        entity.setInput(truncate(runInput, 4000));
+        entity.setOutput(truncate(output, 8000));
+        entity.setSteps(writeSteps(steps));
+        entity.setError(error == null ? null : truncate(error, 1000));
+        entity.setStartedAt(startedAt);
+        entity.setFinishedAt(Instant.now());
+        entity.setDurationMs(duration);
+        runRepository.save(entity);
+
+        return new WorkflowRunView(entity.getId(), status, entity.getInput(), entity.getOutput(),
+                steps, entity.getError(), duration, startedAt);
+    }
+
+    public List<WorkflowRunView> history(String tenantId, String appId) {
+        return runRepository.findTop20ByTenantIdAndAppIdOrderByStartedAtDesc(tenantId, appId).stream()
+                .map(entity -> new WorkflowRunView(entity.getId(), entity.getStatus(), entity.getInput(),
+                        entity.getOutput(), readSteps(entity.getSteps()), entity.getError(),
+                        entity.getDurationMs(), entity.getStartedAt()))
+                .toList();
+    }
+
+    /**
+     * 节点执行结果。{@code vars} 会写入 {@code 节点ID.字段}；
+     * {@code writes} 直接写入全局变量表；{@code branch} 决定后续走哪条出边。
+     */
+    private record NodeResult(String output, Map<String, String> vars, Map<String, String> writes,
+                              String branch) {
+
+        static NodeResult of(String output) {
+            return new NodeResult(output, Map.of(), Map.of(), null);
+        }
+
+        static NodeResult withVars(String output, Map<String, String> vars) {
+            return new NodeResult(output, vars, Map.of(), null);
+        }
+
+        static NodeResult branch(String output, String branch) {
+            return new NodeResult(output, Map.of(), Map.of(), branch);
+        }
+    }
+
+    private NodeResult executeNode(WorkflowNode node, Map<String, String> vars, String input,
+                                   String tenantId, Map<String, Object> appConfig) {
+        Map<String, Object> cfg = node.config() == null ? Map.of() : node.config();
+        String type = node.type() == null ? "TEXT" : node.type().toUpperCase();
+        return switch (type) {
+            case "START" -> NodeResult.of(input);
+            case "COMMENT" -> NodeResult.of("");
+            case "TEXT", "KB_CONCAT", "ANSWER" -> NodeResult.of(render(text(cfg, "template", "{{input}}"), vars));
+            case "LLM" -> runLlm(cfg, vars, input);
+            case "KB_SEARCH" -> runKnowledgeSearch(cfg, vars, input, tenantId);
+            case "HTTP" -> runHttp(cfg, vars, input);
+            case "TOOL" -> runTool(cfg, vars, tenantId);
+            case "READ_FILE" -> runReadFile(cfg, vars, tenantId);
+            case "CODE" -> runCode(cfg, vars, input);
+            case "VARIABLE_UPDATE" -> runVariableUpdate(cfg, vars);
+            case "GLOBAL_VARIABLE" -> runGlobalVariable(cfg, vars);
+            case "QUERY_EXTENSION" -> runQueryExtension(cfg, vars, input);
+            case "CLASSIFY" -> runClassify(cfg, vars, input);
+            case "EXTRACT" -> runExtract(cfg, vars, input);
+            case "IF_ELSE", "CONDITION" -> runIfElse(cfg, vars, input);
+            case "USER_SELECT" -> runUserSelect(cfg, vars, input);
+            case "LOOP" -> runLoop(cfg, vars, input);
+            case "PARALLEL" -> runParallel(cfg, vars, input);
+            default -> throw ApiException.validation("不支持的节点类型：" + node.type());
+        };
+    }
+
+    private NodeResult runKnowledgeSearch(Map<String, Object> cfg, Map<String, String> vars, String input,
+                                          String tenantId) {
+        List<String> kbIds = stringList(cfg.get("kbIds"));
+        if (kbIds.isEmpty()) {
+            return NodeResult.of("（未绑定知识库，跳过检索）");
+        }
+        String query = render(text(cfg, "query", "{{input}}"), vars);
+        if (query.isBlank()) {
+            query = input;
+        }
+        int topK = number(cfg.get("topK"), 5);
+        List<SearchHit> hits = retrievalService.search(tenantId, kbIds, query, topK);
+        if (hits.isEmpty()) {
+            return NodeResult.withVars("（未检索到相关资料）", Map.of("count", "0", "citations", "[]"));
+        }
+        StringBuilder context = new StringBuilder();
+        StringBuilder citations = new StringBuilder("[");
+        int index = 1;
+        for (SearchHit hit : hits) {
+            context.append("[资料").append(index).append("] 《").append(hit.documentName()).append("》\n")
+                    .append(hit.content()).append("\n\n");
+            if (index > 1) {
+                citations.append(',');
+            }
+            citations.append("{\"documentName\":\"").append(escapeJson(hit.documentName()))
+                    .append("\",\"score\":").append(hit.score()).append('}');
+            index++;
+        }
+        citations.append(']');
+        return NodeResult.withVars(context.toString().strip(),
+                Map.of("count", String.valueOf(hits.size()), "citations", citations.toString()));
+    }
+
+    private NodeResult runLlm(Map<String, Object> cfg, Map<String, String> vars, String input) {
+        String system = render(text(cfg, "systemPrompt", ""), vars);
+        String prompt = render(text(cfg, "prompt", "{{input}}"), vars);
+        if (prompt.isBlank()) {
+            prompt = input;
+        }
+        return NodeResult.of(complete(system, prompt));
+    }
+
+    private NodeResult runQueryExtension(Map<String, Object> cfg, Map<String, String> vars, String input) {
+        List<String> extraQueries = new ArrayList<>();
+        String question = render(text(cfg, "query", "{{input}}"), vars);
+        if (question.isBlank()) {
+            question = input;
+        }
+        int count = Math.max(1, Math.min(3, number(cfg.get("count"), 2)));
+        for (int i = 0; i < count; i++) {
+            String prompt = "请把下面的问题改写成另一种更利于检索的表述，只输出改写后的问题本身：\n" + question;
+            String rewritten = complete("你是一名检索优化助手。", prompt).strip();
+            if (!rewritten.isBlank()) {
+                extraQueries.add(rewritten);
+            }
+        }
+        String merged = String.join("\n", extraQueries);
+        return NodeResult.withVars(merged, Map.of("count", String.valueOf(extraQueries.size())));
+    }
+
+    private NodeResult runClassify(Map<String, Object> cfg, Map<String, String> vars, String input) {
+        List<Map<String, Object>> categories = mapList(cfg.get("categories"));
+        if (categories.isEmpty()) {
+            throw ApiException.validation("分类器至少需要一个类别");
+        }
+        // 只赋值一次，供下面的 lambda 捕获
+        String rawQuery = render(text(cfg, "query", "{{input}}"), vars);
+        final String query = rawQuery.isBlank() ? input : rawQuery;
+        StringBuilder prompt = new StringBuilder("请把用户输入归到一个类别，仅输出类别 ID。\n类别：\n");
+        for (Map<String, Object> category : categories) {
+            prompt.append("- ").append(str(category.get("id"))).append("：")
+                    .append(str(category.get("label")));
+            if (!str(category.get("description")).isBlank()) {
+                prompt.append("（").append(str(category.get("description"))).append("）");
+            }
+            prompt.append('\n');
+        }
+        prompt.append("\n用户输入：").append(query);
+        String answer = complete("你是意图分类器，只输出类别 ID。", prompt.toString()).strip();
+
+        String matched = categories.stream().map(category -> str(category.get("id")))
+                .filter(answer::contains)
+                .findFirst()
+                .orElse(null);
+        if (matched == null) {
+            // 模型未给出明确 ID 时退化为关键词匹配，避免整条流程走空。
+            matched = categories.stream()
+                    .filter(category -> query.contains(str(category.get("label"))))
+                    .map(category -> str(category.get("id")))
+                    .findFirst()
+                    .orElse(str(categories.get(0).get("id")));
+        }
+        return NodeResult.branch(answer.isBlank() ? matched : answer, matched);
+    }
+
+    private NodeResult runExtract(Map<String, Object> cfg, Map<String, String> vars, String input) {
+        String source = render(text(cfg, "source", "{{input}}"), vars);
+        if (source.isBlank()) {
+            source = input;
+        }
+        String fields = render(text(cfg, "fields", ""), vars).strip();
+        if (fields.isBlank()) {
+            throw ApiException.validation("内容提取节点需要填写要提取的字段");
+        }
+        String prompt = "从下面的文本中提取字段，输出严格 JSON，键为：%s。缺失的字段用空字符串。\n\n文本：\n%s"
+                .formatted(fields, source);
+        String answer = complete("你是结构化信息提取器，只输出 JSON。", prompt).strip();
+        return NodeResult.withVars(answer, Map.of());
+    }
+
+    private NodeResult runIfElse(Map<String, Object> cfg, Map<String, String> vars, String input) {
+        List<Map<String, Object>> conditions = mapList(cfg.get("conditions"));
+        String logic = text(cfg, "logic", "and").toLowerCase();
+        if (conditions.isEmpty()) {
+            // 兼容只有单字段配置的旧节点
+            Map<String, Object> single = new LinkedHashMap<>();
+            single.put("field", cfg.get("field"));
+            single.put("operator", cfg.get("operator"));
+            single.put("value", cfg.get("value"));
+            conditions = List.of(single);
+        }
+        boolean result = "or".equals(logic) ? false : true;
+        for (Map<String, Object> condition : conditions) {
+            boolean matched = evaluate(condition, vars, input);
+            if ("or".equals(logic)) {
+                result = result || matched;
+            } else {
+                result = result && matched;
+            }
+        }
+        return NodeResult.branch(result ? "条件成立" : "条件不成立", result ? "true" : "false");
+    }
+
+    private boolean evaluate(Map<String, Object> condition, Map<String, String> vars, String input) {
+        String field = str(condition.get("field")).strip();
+        String left = field.isBlank() ? input : render("{{" + field + "}}", vars);
+        String operator = str(condition.get("operator")).isBlank() ? "contains" : str(condition.get("operator"));
+        String right = render(str(condition.get("value")), vars);
+        return switch (operator) {
+            case "equals" -> left.equals(right);
+            case "notEquals" -> !left.equals(right);
+            case "notEmpty" -> !left.isBlank();
+            case "isEmpty" -> left.isBlank();
+            case "greaterThan" -> toNumber(left) > toNumber(right);
+            case "lessThan" -> toNumber(left) < toNumber(right);
+            case "startsWith" -> left.startsWith(right);
+            case "endsWith" -> left.endsWith(right);
+            default -> !right.isBlank() && left.contains(right);
+        };
+    }
+
+    private NodeResult runUserSelect(Map<String, Object> cfg, Map<String, String> vars, String input) {
+        List<Map<String, Object>> options = mapList(cfg.get("options"));
+        if (options.isEmpty()) {
+            throw ApiException.validation("用户选择节点至少需要一个选项");
+        }
+        // 选中的类别只赋值一次，供下面的 lambda 捕获
+        String rawSelected = input == null ? "" : input.strip();
+        String parsedSelected = "";
+        if (rawSelected.startsWith("{")) {
+            try {
+                parsedSelected = str(objectMapper.readValue(rawSelected, new TypeReference<Map<String, Object>>() {
+                }).get("selected"));
+            } catch (Exception ignored) {
+                parsedSelected = "";
+            }
+        }
+        if (parsedSelected.isBlank()) {
+            parsedSelected = str(cfg.get("selected"));
+        }
+        if (parsedSelected.isBlank()) {
+            parsedSelected = str(options.get(0).get("id"));
+        }
+        final String selected = parsedSelected;
+        String label = options.stream()
+                .filter(option -> selected.equals(str(option.get("id"))))
+                .map(option -> str(option.get("label")))
+                .findFirst()
+                .orElse(selected);
+        return NodeResult.branch(label, selected);
+    }
+
+    private NodeResult runLoop(Map<String, Object> cfg, Map<String, String> vars, String input) {
+        String itemsRaw = render(text(cfg, "items", "{{input}}"), vars).strip();
+        List<String> items = splitItems(itemsRaw);
+        int max = Math.max(1, Math.min(50, number(cfg.get("maxIterations"), 20)));
+        String template = text(cfg, "template", "{{item}}");
+        List<String> results = new ArrayList<>();
+        Map<String, String> scoped = new HashMap<>(vars);
+        int index = 0;
+        for (String item : items) {
+            if (index++ >= max) {
+                break;
+            }
+            scoped.put("item", item);
+            scoped.put("index", String.valueOf(index));
+            results.add(render(template, scoped));
+        }
+        return NodeResult.withVars(String.join("\n", results),
+                Map.of("count", String.valueOf(results.size())));
+    }
+
+    private NodeResult runParallel(Map<String, Object> cfg, Map<String, String> vars, String input) {
+        List<Map<String, Object>> branches = mapList(cfg.get("branches"));
+        if (branches.isEmpty()) {
+            return NodeResult.of(input);
+        }
+        // 分支之间互不依赖，用并行流同时执行，缩短整体耗时。
+        List<String> outputs = branches.parallelStream()
+                .map(branch -> {
+                    String prompt = render(str(branch.get("prompt")), vars);
+                    if (prompt.isBlank()) {
+                        prompt = input;
+                    }
+                    String system = render(str(branch.get("systemPrompt")), vars);
+                    return complete(system, prompt);
+                })
+                .toList();
+        String merged = String.join("\n\n", outputs);
+        return NodeResult.withVars(merged, Map.of("count", String.valueOf(outputs.size())));
+    }
+
+    private NodeResult runVariableUpdate(Map<String, Object> cfg, Map<String, String> vars) {
+        String name = text(cfg, "name", "").strip();
+        if (name.isBlank()) {
+            throw ApiException.validation("变量更新节点需要填写变量名");
+        }
+        String value = render(text(cfg, "value", ""), vars);
+        return new NodeResult(value, Map.of(), Map.of("var." + name, value), null);
+    }
+
+    private NodeResult runGlobalVariable(Map<String, Object> cfg, Map<String, String> vars) {
+        String name = text(cfg, "name", "").strip();
+        String value = vars.getOrDefault("global." + name, "");
+        return NodeResult.of(value);
+    }
+
+    private NodeResult runReadFile(Map<String, Object> cfg, Map<String, String> vars, String tenantId) {
+        String fileId = render(text(cfg, "fileId", ""), vars).strip();
+        if (fileId.isBlank()) {
+            throw ApiException.validation("读取文件节点需要填写文件 ID");
+        }
+        FileEntity file = fileRepository.findByIdAndTenantId(fileId, tenantId)
+                .orElseThrow(() -> ApiException.notFound("文件不存在"));
+        byte[] bytes = objectStorage.get(tenantId, file.getObjectKey());
+        String content = TextExtractor.extract(file.getFilename(), file.getContentType(), bytes);
+        int max = Math.max(200, Math.min(MAX_TEXT_CHARS, number(cfg.get("maxChars"), 4000)));
+        return NodeResult.of(truncate(content, max));
+    }
+
+    private NodeResult runTool(Map<String, Object> cfg, Map<String, String> vars, String tenantId) {
+        String serverId = text(cfg, "serverId", "");
+        String toolName = text(cfg, "toolName", "");
+        if (serverId.isBlank() || toolName.isBlank()) {
+            throw ApiException.validation("工具节点需要选择 MCP 服务器与工具");
+        }
+        Map<String, Object> arguments = parseArguments(render(text(cfg, "arguments", "{}"), vars));
+        return NodeResult.of(mcpService.callTool(tenantId, serverId, toolName, arguments).content());
+    }
+
+    private Map<String, Object> parseArguments(String json) {
+        if (json == null || json.isBlank()) {
+            return Map.of();
+        }
+        try {
+            return objectMapper.readValue(json, new TypeReference<Map<String, Object>>() {
+            });
+        } catch (Exception ex) {
+            throw ApiException.validation("工具参数不是合法 JSON：" + ex.getMessage());
+        }
+    }
+
+    private NodeResult runHttp(Map<String, Object> cfg, Map<String, String> vars, String input) {
+        String url = render(text(cfg, "url", ""), vars);
+        if (url.isBlank()) {
+            throw ApiException.validation("HTTP 节点缺少 URL");
+        }
+        String method = text(cfg, "method", "GET").toUpperCase();
+        String body = render(text(cfg, "body", ""), vars);
+        try {
+            HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
+                    .timeout(Duration.ofSeconds(NODE_TIMEOUT_SECONDS));
+            String headersJson = render(text(cfg, "headers", ""), vars).strip();
+            if (!headersJson.isBlank()) {
+                objectMapper.readValue(headersJson, new TypeReference<Map<String, Object>>() {
+                }).forEach((key, value) -> builder.header(key, String.valueOf(value)));
+            }
+            if (body.isBlank() || "GET".equals(method)) {
+                builder.method(method, HttpRequest.BodyPublishers.noBody());
+            } else {
+                if (!headersJson.toLowerCase().contains("content-type")) {
+                    builder.header("Content-Type", "application/json");
+                }
+                builder.method(method, HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
+            }
+            HttpResponse<String> response = httpClient.send(builder.build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            return NodeResult.withVars(truncate(response.body(), MAX_HTTP_CHARS),
+                    Map.of("status", String.valueOf(response.statusCode())));
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw ApiException.upstream("HTTP 节点被中断");
+        } catch (Exception ex) {
+            throw ApiException.upstream("HTTP 节点调用失败：" + ex.getMessage());
+        }
+    }
+
+    /**
+     * 代码运行：在受限沙箱里执行 ES5 脚本，脚本需要用 return 返回结果。
+     * 沙箱禁止访问任意 Java 类，并限制执行时长。
+     */
+    private NodeResult runCode(Map<String, Object> cfg, Map<String, String> vars, String input) {
+        String code = text(cfg, "code", "").strip();
+        if (code.isBlank()) {
+            return NodeResult.of(input);
+        }
+        Map<String, Object> scope = new HashMap<>(vars);
+        scope.put("input", input);
+        try {
+            Class<?> factoryClass = Class.forName("org.openjdk.nashorn.api.scripting.NashornScriptEngineFactory");
+            Object factory = factoryClass.getDeclaredConstructor().newInstance();
+            ScriptEngine engine = (ScriptEngine) factoryClass
+                    .getMethod("getScriptEngine", Class.forName("org.openjdk.nashorn.api.scripting.ClassFilter"))
+                    .invoke(factory, java.lang.reflect.Proxy.newProxyInstance(
+                            factoryClass.getClassLoader(),
+                            new Class<?>[]{Class.forName("org.openjdk.nashorn.api.scripting.ClassFilter")},
+                            (proxy, method, args) -> false));
+            Bindings bindings = engine.createBindings();
+            bindings.put("input", input);
+            bindings.put("vars", scope);
+            bindings.put("varsJson", objectMapper.writeValueAsString(scope));
+            Future<Object> future = codeExecutor.submit(() -> engine.eval("(function(){\n" + code + "\n})()", bindings));
+            Object result = future.get(5, TimeUnit.SECONDS);
+            return NodeResult.of(result == null ? "" : truncate(String.valueOf(result), MAX_TEXT_CHARS));
+        } catch (ClassNotFoundException ex) {
+            throw ApiException.upstream("当前环境未启用代码运行能力");
+        } catch (Exception ex) {
+            if (ex instanceof ApiException apiException) {
+                throw apiException;
+            }
+            throw ApiException.validation("代码执行失败：" + ex.getMessage());
+        }
+    }
+
+    private String complete(String system, String prompt) {
+        List<ModelMessage> messages = new ArrayList<>();
+        if (system != null && !system.isBlank()) {
+            messages.add(ModelMessage.system(system));
+        }
+        messages.add(ModelMessage.user(prompt));
+        StringBuilder answer = new StringBuilder();
+        chatModel.stream(messages, answer::append);
+        return answer.toString();
+    }
+
+    private static String describeInput(WorkflowNode node, Map<String, String> vars, String input) {
+        if (node.config() == null) {
+            return input;
+        }
+        for (String key : List.of("prompt", "query", "template", "code", "url", "source")) {
+            Object value = node.config().get(key);
+            if (value instanceof String template && !template.isBlank()) {
+                return render(template, vars);
+            }
+        }
+        return input;
+    }
+
+    private static String render(String template, Map<String, String> vars) {
+        if (template == null || template.isEmpty()) {
+            return "";
+        }
+        Matcher matcher = VARIABLE.matcher(template);
+        StringBuilder result = new StringBuilder();
+        while (matcher.find()) {
+            String value = vars.getOrDefault(matcher.group(1), "");
+            matcher.appendReplacement(result, Matcher.quoteReplacement(value));
+        }
+        matcher.appendTail(result);
+        return result.toString();
+    }
+
+    private static String text(Map<String, Object> cfg, String key, String fallback) {
+        Object value = cfg.get(key);
+        return value == null ? fallback : String.valueOf(value);
+    }
+
+    private static String str(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    private static int number(Object value, int fallback) {
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        try {
+            return Integer.parseInt(String.valueOf(value));
+        } catch (NumberFormatException ex) {
+            return fallback;
+        }
+    }
+
+    private static double toNumber(String value) {
+        try {
+            return Double.parseDouble(value == null ? "" : value.strip());
+        } catch (NumberFormatException ex) {
+            return 0;
+        }
+    }
+
+    private static List<String> stringList(Object value) {
+        if (value instanceof List<?> list) {
+            return list.stream().map(String::valueOf).filter(item -> !item.isBlank()).toList();
+        }
+        return List.of();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> mapList(Object value) {
+        if (value instanceof List<?> list) {
+            return list.stream()
+                    .filter(item -> item instanceof Map)
+                    .map(item -> (Map<String, Object>) item)
+                    .collect(Collectors.toList());
+        }
+        return List.of();
+    }
+
+    private List<String> splitItems(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        if (raw.strip().startsWith("[")) {
+            try {
+                List<?> parsed = objectMapper.readValue(raw, new TypeReference<List<Object>>() {
+                });
+                return parsed.stream().map(String::valueOf).toList();
+            } catch (Exception ignored) {
+                // 解析失败时退化为按文本切分
+            }
+        }
+        String[] parts = raw.split("\\r?\\n|,|，");
+        List<String> items = new ArrayList<>();
+        for (String part : parts) {
+            if (!part.isBlank()) {
+                items.add(part.strip());
+            }
+        }
+        return items;
+    }
+
+    private static Map<String, String> readAppVariables(Map<String, Object> config) {
+        Map<String, String> result = new LinkedHashMap<>();
+        Object variables = config.get("variables");
+        if (variables instanceof Map<?, ?> map) {
+            map.forEach((key, value) -> result.put(String.valueOf(key),
+                    value == null ? "" : String.valueOf(value)));
+        }
+        return result;
+    }
+
+    private static String escapeJson(String value) {
+        return value == null ? "" : value.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+
+    private static String truncate(String value, int max) {
+        if (value == null) {
+            return "";
+        }
+        return value.length() <= max ? value : value.substring(0, max) + "...";
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<WorkflowNode> nodes(Map<String, Object> config) {
+        Object graph = config.get("graph");
+        if (!(graph instanceof Map<?, ?> map)) {
+            return List.of();
+        }
+        Object nodes = ((Map<String, Object>) map).get("nodes");
+        if (!(nodes instanceof List<?> list)) {
+            return List.of();
+        }
+        List<WorkflowNode> result = new ArrayList<>();
+        for (Object item : list) {
+            if (item instanceof Map<?, ?> node) {
+                Map<String, Object> nodeMap = (Map<String, Object>) node;
+                result.add(new WorkflowNode(
+                        String.valueOf(nodeMap.getOrDefault("id", "")),
+                        String.valueOf(nodeMap.getOrDefault("type", "TEXT")),
+                        String.valueOf(nodeMap.getOrDefault("name", "节点")),
+                        number(nodeMap.get("x"), 0),
+                        number(nodeMap.get("y"), 0),
+                        nodeMap.get("config") instanceof Map<?, ?> cfg ? (Map<String, Object>) cfg : Map.of()));
+            }
+        }
+        return result;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<WorkflowEdge> edges(Map<String, Object> config) {
+        Object graph = config.get("graph");
+        if (!(graph instanceof Map<?, ?> map)) {
+            return List.of();
+        }
+        Object edges = ((Map<String, Object>) map).get("edges");
+        if (!(edges instanceof List<?> list)) {
+            return List.of();
+        }
+        List<WorkflowEdge> result = new ArrayList<>();
+        for (Object item : list) {
+            if (item instanceof Map<?, ?> edge) {
+                Map<String, Object> edgeMap = (Map<String, Object>) edge;
+                result.add(new WorkflowEdge(
+                        String.valueOf(edgeMap.getOrDefault("id", "")),
+                        String.valueOf(edgeMap.getOrDefault("source", "")),
+                        String.valueOf(edgeMap.getOrDefault("target", "")),
+                        edgeMap.get("sourceHandle") == null ? null : String.valueOf(edgeMap.get("sourceHandle"))));
+            }
+        }
+        return result;
+    }
+
+    private String writeSteps(List<WorkflowStepView> steps) {
+        try {
+            return objectMapper.writeValueAsString(steps);
+        } catch (Exception ex) {
+            return "[]";
+        }
+    }
+
+    private List<WorkflowStepView> readSteps(String json) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(json, new TypeReference<List<WorkflowStepView>>() {
+            });
+        } catch (Exception ex) {
+            return List.of();
+        }
+    }
+}

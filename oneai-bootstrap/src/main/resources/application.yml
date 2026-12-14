@@ -1,0 +1,80 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: oneai
+  datasource:
+    url: ${ONEAI_DB_URL:jdbc:mysql://localhost:3306/oneai?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&rewriteBatchedStatements=true}
+    username: ${ONEAI_DB_USER:oneai}
+    password: ${ONEAI_DB_PASSWORD:oneai}
+    hikari:
+      maximum-pool-size: ${ONEAI_DB_POOL_SIZE:20}
+      minimum-idle: 2
+      connection-timeout: 5000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: ${ONEAI_DB_DDL:update}
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 20MB
+  jackson:
+    default-property-inclusion: always
+
+oneai:
+  security:
+    jwt-secret: ${ONEAI_JWT_SECRET:dev-only-secret-change-in-production-32bytes}
+    jwt-ttl-hours: ${ONEAI_JWT_TTL_HOURS:72}
+  ai:
+    provider: ${ONEAI_AI_PROVIDER:minimax}
+    fake:
+      chunk-size: 8
+      dimension: 64
+    openai:
+      base-url: ${ONEAI_OPENAI_BASE_URL:https://api.openai.com/v1}
+      api-key: ${ONEAI_OPENAI_API_KEY:}
+      chat-model: ${ONEAI_CHAT_MODEL:gpt-4o-mini}
+      embedding-model: ${ONEAI_EMBEDDING_MODEL:text-embedding-3-small}
+      embedding-dim: ${ONEAI_EMBEDDING_DIM:1536}
+    minimax:
+      base-url: ${ONEAI_MINIMAX_BASE_URL:https://api.minimaxi.com/v1}
+      # 不要把真实密钥写进仓库，运行前通过环境变量 ONEAI_MINIMAX_API_KEY 注入
+      api-key: ${ONEAI_MINIMAX_API_KEY:}
+      chat-model: ${ONEAI_MINIMAX_CHAT_MODEL:MiniMax-M3}
+      embedding-model: ${ONEAI_MINIMAX_EMBEDDING_MODEL:embo-01}
+      embedding-dim: ${ONEAI_MINIMAX_EMBEDDING_DIM:1536}
+  vector:
+    store: ${ONEAI_VECTOR_STORE:milvus}
+    milvus:
+      base-url: ${ONEAI_MILVUS_URL:http://localhost:19530}
+      token: ${ONEAI_MILVUS_TOKEN:}
+      collection: ${ONEAI_MILVUS_COLLECTION:oneai_chunk_vectors_v2}
+      dimension: ${ONEAI_MILVUS_DIM:1536}
+  storage:
+    type: ${ONEAI_STORAGE_TYPE:local}
+    local:
+      root: ${ONEAI_STORAGE_ROOT:./data/files}
+  kb:
+    chunk:
+      max-chars: ${ONEAI_CHUNK_MAX_CHARS:600}
+      overlap-chars: ${ONEAI_CHUNK_OVERLAP:80}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    root: INFO
+    com.oneai: DEBUG
