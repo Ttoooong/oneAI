@@ -16,6 +16,8 @@ logs/
 target-run.*
 mvn-out.txt
 mvn-err.txt
+*-out.txt
+*-err.txt
 
 # IDE
 .idea/
