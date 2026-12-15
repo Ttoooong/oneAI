@@ -3,17 +3,18 @@ package com.oneai.api.web;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.oneai.account.ApiKeyService;
+import com.oneai.account.AuthenticatedUser;
 import com.oneai.ai.EmbeddingModel;
 import com.oneai.ai.ModelMessage;
 import com.oneai.ai.TokenCounter;
 import com.oneai.contract.model.ModelDtos.RouteView;
-import com.oneai.dal.entity.UsageRecordEntity;
-import com.oneai.dal.repo.UsageRecordRepository;
 import com.oneai.gateway.ChatExecution;
 import com.oneai.gateway.GatewayChatService;
 import com.oneai.gateway.GatewayClientClosedException;
+import com.oneai.gateway.GatewayUsageRecorder;
 import com.oneai.gateway.ModelCatalogService;
 import com.oneai.gateway.UpstreamUnavailableException;
+import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -52,21 +53,21 @@ public class ModelGatewayController {
 
     private final EmbeddingModel embeddingModel;
     private final ApiKeyService apiKeyService;
-    private final UsageRecordRepository usageRepository;
+    private final GatewayUsageRecorder usageRecorder;
     private final ObjectMapper objectMapper;
     private final com.oneai.api.security.GatewayRateLimiter rateLimiter;
     private final GatewayChatService gatewayChatService;
     private final ModelCatalogService modelCatalogService;
 
     public ModelGatewayController(EmbeddingModel embeddingModel,
-                                  ApiKeyService apiKeyService, UsageRecordRepository usageRepository,
+                                  ApiKeyService apiKeyService, GatewayUsageRecorder usageRecorder,
                                   ObjectMapper objectMapper,
                                   com.oneai.api.security.GatewayRateLimiter rateLimiter,
                                   GatewayChatService gatewayChatService,
                                   ModelCatalogService modelCatalogService) {
         this.embeddingModel = embeddingModel;
         this.apiKeyService = apiKeyService;
-        this.usageRepository = usageRepository;
+        this.usageRecorder = usageRecorder;
         this.objectMapper = objectMapper;
         this.rateLimiter = rateLimiter;
         this.gatewayChatService = gatewayChatService;
@@ -77,9 +78,12 @@ public class ModelGatewayController {
     public Object chatCompletions(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
             @RequestBody ChatCompletionRequest request,
+            HttpServletRequest servletRequest,
             jakarta.servlet.http.HttpServletResponse httpResponse) throws IOException {
-        String tenantId = requireTenant(authorization);
+        AuthenticatedUser user = authenticate(authorization);
+        String tenantId = user.tenantId();
         checkRateLimit(tenantId);
+        String requestId = RequestIds.of(servletRequest);
         List<ModelMessage> messages = toMessages(request);
         if (messages.isEmpty()) {
             throw new GatewayException(HttpStatus.BAD_REQUEST, "messages 不能为空", "invalid_request_error");
@@ -97,7 +101,7 @@ public class ModelGatewayController {
             AtomicReference<String> modelRef = new AtomicReference<>("unknown");
             ChatExecution execution;
             try {
-                execution = gatewayChatService.chat(tenantId, request.model(), messages,
+                execution = gatewayChatService.chat(tenantId, request.model(), messages, true,
                         model -> {
                             modelRef.set(model);
                             httpResponse.setHeader(HEADER_MODEL, model);
@@ -109,17 +113,16 @@ public class ModelGatewayController {
             writeFrame(output, chunk(id, created, execution.model(), null, "stop"));
             writeRaw(output, "data: [DONE]\n\n");
             output.flush();
-            recordUsage(tenantId, "CHAT", execution.model(), execution.promptTokens(),
-                    execution.completionTokens());
+            usageRecorder.recordChat(tenantId, user.userId(), execution, requestId);
             return null;
         }
 
-        ChatExecution execution = gatewayChatService.chat(tenantId, request.model(), messages,
+        ChatExecution execution = gatewayChatService.chat(tenantId, request.model(), messages, false,
                 ignored -> {
+                }, ignored -> {
                 });
         httpResponse.setHeader(HEADER_MODEL, execution.model());
-        recordUsage(tenantId, "CHAT", execution.model(), execution.promptTokens(),
-                execution.completionTokens());
+        usageRecorder.recordChat(tenantId, user.userId(), execution, requestId);
 
         Map<String, Object> choice = new LinkedHashMap<>();
         choice.put("index", 0);
@@ -139,8 +142,10 @@ public class ModelGatewayController {
     @PostMapping("/v1/embeddings")
     public Map<String, Object> embeddings(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
-            @RequestBody EmbeddingRequest request) {
-        String tenantId = requireTenant(authorization);
+            @RequestBody EmbeddingRequest request,
+            HttpServletRequest servletRequest) {
+        AuthenticatedUser user = authenticate(authorization);
+        String tenantId = user.tenantId();
         checkRateLimit(tenantId);
         List<String> inputs = normalizeInputs(request.input());
         if (inputs.isEmpty()) {
@@ -149,7 +154,8 @@ public class ModelGatewayController {
         List<float[]> vectors = embeddingModel.embed(inputs);
         String model = embeddingModel.name();
         int promptTokens = inputs.stream().mapToInt(TokenCounter::estimate).sum();
-        recordUsage(tenantId, "EMBEDDING", model, promptTokens, 0);
+        usageRecorder.recordEmbedding(tenantId, user.userId(), model, promptTokens, true,
+                RequestIds.of(servletRequest));
 
         List<Map<String, Object>> data = new ArrayList<>(vectors.size());
         for (int i = 0; i < vectors.size(); i++) {
@@ -171,7 +177,7 @@ public class ModelGatewayController {
     @GetMapping("/v1/models")
     public Map<String, Object> models(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
-        String tenantId = requireTenant(authorization);
+        String tenantId = authenticate(authorization).tenantId();
         List<Map<String, Object>> items = new ArrayList<>();
         items.add(modelItem(gatewayChatService.defaultModelName()));
         for (RouteView route : modelCatalogService.listRoutes(tenantId)) {
@@ -234,28 +240,14 @@ public class ModelGatewayController {
         }
     }
 
-    private String requireTenant(String authorization) {
+    private AuthenticatedUser authenticate(String authorization) {
         if (authorization == null || !authorization.startsWith("Bearer ")) {
             throw new GatewayException(HttpStatus.UNAUTHORIZED, "缺少 API Key", "invalid_request_error");
         }
         String plainKey = authorization.substring("Bearer ".length()).trim();
         return apiKeyService.authenticate(plainKey)
-                .map(user -> user.tenantId())
                 .orElseThrow(() -> new GatewayException(HttpStatus.UNAUTHORIZED, "API Key 无效",
                         "invalid_request_error"));
-    }
-
-    private void recordUsage(String tenantId, String kind, String model, int promptTokens,
-                             int completionTokens) {
-        UsageRecordEntity usage = new UsageRecordEntity();
-        usage.setId(UUID.randomUUID().toString());
-        usage.setTenantId(tenantId);
-        usage.setKind(kind);
-        usage.setModel(model);
-        usage.setPromptTokens(promptTokens);
-        usage.setCompletionTokens(completionTokens);
-        usage.setCreatedAt(Instant.now());
-        usageRepository.save(usage);
     }
 
     private static List<ModelMessage> toMessages(ChatCompletionRequest request) {

@@ -3,6 +3,7 @@ package com.oneai.gateway;
 import com.oneai.ai.ChatModel;
 import com.oneai.ai.ModelMessage;
 import com.oneai.ai.TokenCounter;
+import com.oneai.ai.UsageAwareChatModel;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -55,15 +56,32 @@ public class GatewayChatService {
     }
 
     /**
-     * @param onModelResolved 在真正开始流式输出前回调实际模型名，便于网关写响应头
+     * @param onModelResolved 在真正开始输出前回调实际模型名，便于网关写响应头
      */
     public ChatExecution chat(String tenantId, String requestedModel, List<ModelMessage> messages,
                               Consumer<String> onModelResolved, Consumer<String> onDelta) {
+        return chat(tenantId, requestedModel, messages, true, onModelResolved, onDelta);
+    }
+
+    /**
+     * @param streaming        非流式时优先调用支持 usage 的完整接口，拿到上游真实 token 数
+     * @param onModelResolved  在真正开始输出前回调实际模型名
+     */
+    public ChatExecution chat(String tenantId, String requestedModel, List<ModelMessage> messages,
+                              boolean streaming, Consumer<String> onModelResolved,
+                              Consumer<String> onDelta) {
         List<RouteCandidate> candidates = router.resolve(tenantId, requestedModel);
         int promptTokens = messages.stream()
                 .mapToInt(message -> TokenCounter.estimate(message.content())).sum();
 
         if (candidates.isEmpty()) {
+            if (!streaming && defaultChatModel instanceof UsageAwareChatModel aware) {
+                UsageAwareChatModel.Completion completion = aware.complete(messages);
+                onModelResolved.accept(defaultChatModel.name());
+                return new ChatExecution(null, defaultChatModel.name(), null, null,
+                        completion.content(), completion.promptTokens(), completion.completionTokens(),
+                        completion.estimated());
+            }
             StringBuilder content = new StringBuilder();
             onModelResolved.accept(defaultChatModel.name());
             defaultChatModel.stream(messages, delta -> {
@@ -88,6 +106,15 @@ public class GatewayChatService {
                 String apiKey = cipher.decrypt(candidate.provider().getCredentialCipher());
                 ChatModel model = chatModelFactory.create(candidate.provider().getProtocol(),
                         candidate.provider().getBaseUrl(), apiKey, candidate.definition().getModelKey());
+                if (!streaming && model instanceof UsageAwareChatModel aware) {
+                    UsageAwareChatModel.Completion completion = aware.complete(messages);
+                    circuitBreaker.recordSuccess(breakerKey);
+                    onModelResolved.accept(candidate.definition().getModelKey());
+                    return new ChatExecution(candidate.alias(), candidate.definition().getModelKey(),
+                            candidate.provider().getId(), candidate.definition().getId(),
+                            completion.content(), completion.promptTokens(),
+                            completion.completionTokens(), completion.estimated());
+                }
                 onModelResolved.accept(candidate.definition().getModelKey());
                 model.stream(messages, delta -> {
                     emitted.set(true);

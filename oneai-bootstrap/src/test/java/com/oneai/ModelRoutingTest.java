@@ -44,6 +44,24 @@ class ModelRoutingTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody().get("model")).isEqualTo("routed-fake");
         assertThat(response.getHeaders().getFirst("X-OneAI-Model")).isEqualTo("routed-fake");
+        Map<String, Object> usage = (Map<String, Object>) response.getBody().get("usage");
+        assertThat(((Number) usage.get("prompt_tokens")).intValue()).isPositive();
+
+        ResponseEntity<Map> usageResponse = rest.exchange("/api/v1/usage?windowDays=30",
+                HttpMethod.GET, new HttpEntity<>(jsonHeaders(tenant.token())), Map.class);
+        Map<String, Object> usageData = (Map<String, Object>) usageResponse.getBody().get("data");
+        List<Map<String, Object>> usageItems =
+                (List<Map<String, Object>>) usageData.get("items");
+        Map<String, Object> routed = usageItems.stream()
+                .filter(item -> "routed-fake".equals(item.get("model")))
+                .findFirst().orElseThrow();
+        assertThat(new java.math.BigDecimal(String.valueOf(routed.get("cost"))))
+                .isGreaterThan(java.math.BigDecimal.ZERO);
+        assertThat(routed.get("estimated")).isEqualTo(true);
+        assertThat(routed.get("requestId")).isNotNull();
+        Map<String, Object> summary = (Map<String, Object>) usageData.get("summary");
+        assertThat(new java.math.BigDecimal(String.valueOf(summary.get("totalCost"))))
+                .isGreaterThan(java.math.BigDecimal.ZERO);
 
         ResponseEntity<Map> models = rest.exchange("/v1/models", HttpMethod.GET,
                 new HttpEntity<>(jsonHeaders(tenant.apiKey())), Map.class);

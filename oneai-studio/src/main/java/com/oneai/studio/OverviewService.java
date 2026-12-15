@@ -80,10 +80,17 @@ public class OverviewService {
                 usageRecordRepository.findByTenantIdAndCreatedAtAfterOrderByCreatedAtDesc(tenantId, since);
         int prompt = 0;
         int completion = 0;
+        int estimated = 0;
+        java.math.BigDecimal cost = java.math.BigDecimal.ZERO;
         for (UsageRecordEntity record : records) {
             prompt += record.getPromptTokens();
             completion += record.getCompletionTokens();
+            if (record.isEstimated()) {
+                estimated++;
+            }
+            cost = cost.add(record.getCost() == null ? java.math.BigDecimal.ZERO : record.getCost());
         }
-        return new UsageSummary(prompt, completion, prompt + completion, records.size(), since);
+        return new UsageSummary(prompt, completion, prompt + completion, records.size(), since,
+                cost, estimated);
     }
 }
