@@ -8,8 +8,10 @@ import com.oneai.contract.auth.AuthDtos.RegisterRequest;
 import com.oneai.contract.auth.AuthDtos.TenantView;
 import com.oneai.contract.auth.AuthDtos.UserView;
 import com.oneai.dal.entity.TenantEntity;
+import com.oneai.dal.entity.TenantInviteEntity;
 import com.oneai.dal.entity.TenantMemberEntity;
 import com.oneai.dal.entity.UserEntity;
+import com.oneai.dal.repo.TenantInviteRepository;
 import com.oneai.dal.repo.TenantMemberRepository;
 import com.oneai.dal.repo.TenantRepository;
 import com.oneai.dal.repo.UserRepository;
@@ -22,6 +24,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 注册、登录与当前身份查询。
+ *
+ * <p>注册支持两种入口：新建工作空间（成为 OWNER），或携带邀请 token 加入已有工作空间。
+ * 登录固定使用第一个已加入的工作空间，之后可以通过切换接口重新签发 JWT。
  */
 @Service
 public class AuthService {
@@ -29,17 +34,22 @@ public class AuthService {
     private final TenantRepository tenantRepository;
     private final UserRepository userRepository;
     private final TenantMemberRepository memberRepository;
+    private final TenantInviteRepository inviteRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final AccountSecurityService accountSecurityService;
 
     public AuthService(TenantRepository tenantRepository, UserRepository userRepository,
-                       TenantMemberRepository memberRepository, PasswordEncoder passwordEncoder,
-                       JwtService jwtService) {
+                       TenantMemberRepository memberRepository, TenantInviteRepository inviteRepository,
+                       PasswordEncoder passwordEncoder, JwtService jwtService,
+                       AccountSecurityService accountSecurityService) {
         this.tenantRepository = tenantRepository;
         this.userRepository = userRepository;
         this.memberRepository = memberRepository;
+        this.inviteRepository = inviteRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.accountSecurityService = accountSecurityService;
     }
 
     @Transactional
@@ -48,15 +58,22 @@ public class AuthService {
         if (userRepository.existsByEmail(email)) {
             throw ApiException.conflict("该邮箱已注册");
         }
+        TenantInviteEntity invite = resolveInvite(request.inviteToken(), email);
         Instant now = Instant.now();
 
-        TenantEntity tenant = new TenantEntity();
-        tenant.setId(UUID.randomUUID().toString());
-        tenant.setName(request.tenantName().strip());
-        tenant.setSlug(uniqueSlug(request.tenantName()));
-        tenant.setStatus("ACTIVE");
-        tenant.setCreatedAt(now);
-        tenantRepository.save(tenant);
+        TenantEntity tenant;
+        String role;
+        if (invite != null) {
+            tenant = tenantRepository.findById(invite.getTenantId())
+                    .orElseThrow(() -> ApiException.notFound("工作空间不存在"));
+            role = invite.getRole();
+        } else {
+            if (request.tenantName() == null || request.tenantName().isBlank()) {
+                throw ApiException.validation("请填写工作空间名称");
+            }
+            tenant = createTenant(request.tenantName().strip(), now);
+            role = "OWNER";
+        }
 
         UserEntity user = new UserEntity();
         user.setId(UUID.randomUUID().toString());
@@ -71,9 +88,15 @@ public class AuthService {
         member.setId(UUID.randomUUID().toString());
         member.setTenantId(tenant.getId());
         member.setUserId(user.getId());
-        member.setRole("OWNER");
+        member.setRole(role);
         member.setCreatedAt(now);
         memberRepository.save(member);
+
+        if (invite != null) {
+            invite.setStatus("ACCEPTED");
+            inviteRepository.save(invite);
+        }
+        accountSecurityService.sendVerification(user.getId());
 
         String token = jwtService.issue(user.getId(), tenant.getId(), member.getRole());
         return new AuthView(token, toUserView(user, member.getRole()), toTenantView(tenant));
@@ -97,6 +120,40 @@ public class AuthService {
         return new AuthView(token, toUserView(user, member.getRole()), toTenantView(tenant));
     }
 
+    /** 第三方登录：按邮箱查找或创建账号，没有工作空间时自动建立个人空间。 */
+    @Transactional
+    public AuthView oauthLogin(String email, String displayName) {
+        Instant now = Instant.now();
+        UserEntity user = userRepository.findByEmail(email).orElseGet(() -> {
+            UserEntity created = new UserEntity();
+            created.setId(UUID.randomUUID().toString());
+            created.setEmail(email);
+            // 第三方登录账号不设置可登录密码，只能通过 OAuth 进入
+            created.setPasswordHash(passwordEncoder.encode(UUID.randomUUID().toString()));
+            created.setDisplayName(displayName == null || displayName.isBlank()
+                    ? email.substring(0, email.indexOf('@')) : displayName);
+            created.setStatus("ACTIVE");
+            created.setCreatedAt(now);
+            return userRepository.save(created);
+        });
+
+        TenantMemberEntity member = memberRepository.findByUserId(user.getId()).stream().findFirst()
+                .orElseGet(() -> {
+                    TenantEntity tenant = createTenant(user.getDisplayName() + " 的工作空间", now);
+                    TenantMemberEntity created = new TenantMemberEntity();
+                    created.setId(UUID.randomUUID().toString());
+                    created.setTenantId(tenant.getId());
+                    created.setUserId(user.getId());
+                    created.setRole("OWNER");
+                    created.setCreatedAt(now);
+                    return memberRepository.save(created);
+                });
+        TenantEntity tenant = tenantRepository.findById(member.getTenantId())
+                .orElseThrow(() -> ApiException.notFound("工作空间不存在"));
+        String token = jwtService.issue(user.getId(), tenant.getId(), member.getRole());
+        return new AuthView(token, toUserView(user, member.getRole()), toTenantView(tenant));
+    }
+
     @Transactional(readOnly = true)
     public MeView me(String userId, String tenantId) {
         UserEntity user = userRepository.findById(userId)
@@ -107,6 +164,34 @@ public class AuthService {
                 .map(TenantMemberEntity::getRole)
                 .orElse("MEMBER");
         return new MeView(toUserView(user, role), toTenantView(tenant));
+    }
+
+    private TenantInviteEntity resolveInvite(String token, String email) {
+        if (token == null || token.isBlank()) {
+            return null;
+        }
+        TenantInviteEntity invite = inviteRepository.findByToken(token.strip())
+                .orElseThrow(() -> ApiException.notFound("邀请链接不存在"));
+        if (!"PENDING".equals(invite.getStatus())) {
+            throw ApiException.conflict("邀请链接已使用或已撤销");
+        }
+        if (invite.getExpiresAt().isBefore(Instant.now())) {
+            throw ApiException.conflict("邀请链接已过期");
+        }
+        if (invite.getEmail() != null && !invite.getEmail().equals(email)) {
+            throw ApiException.forbidden("该邀请链接指定了其他邮箱");
+        }
+        return invite;
+    }
+
+    private TenantEntity createTenant(String name, Instant now) {
+        TenantEntity tenant = new TenantEntity();
+        tenant.setId(UUID.randomUUID().toString());
+        tenant.setName(name);
+        tenant.setSlug(uniqueSlug(name));
+        tenant.setStatus("ACTIVE");
+        tenant.setCreatedAt(now);
+        return tenantRepository.save(tenant);
     }
 
     private String uniqueSlug(String tenantName) {

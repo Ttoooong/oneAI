@@ -8,6 +8,9 @@ spring:
     hibernate:
       ddl-auto: create-drop
     open-in-view: false
+  # 测试用 H2 由 Hibernate 建表；MySQL 迁移脚本的生产路径由 Flyway 负责
+  flyway:
+    enabled: false
 
 oneai:
   security:

@@ -6,10 +6,12 @@ import { del, get, post, put, request } from './client'
 import type {
   ChunkView,
   DocumentView,
+  KbAnnotation,
   KbMember,
   KbSettings,
   KbView,
-  SearchResponse
+  SearchResponse,
+  WebSource
 } from './types'
 
 export const kbApi = {
@@ -30,6 +32,24 @@ export const kbApi = {
     tags?: string[]
   }) => put<KbView>(`/knowledge-bases/${kbId}`, body),
   remove: (kbId: string) => del<void>(`/knowledge-bases/${kbId}`),
+  move: (kbId: string, parentId: string | null) =>
+    post<KbView>(`/knowledge-bases/${kbId}/move`, { parentId }),
+
+  webSources: (kbId: string) => get<WebSource[]>(`/knowledge-bases/${kbId}/web-sources`),
+  createWebSource: (kbId: string, body: { url: string; intervalMinutes?: number; enabled?: boolean }) =>
+    post<WebSource>(`/knowledge-bases/${kbId}/web-sources`, body),
+  syncWebSource: (kbId: string, sourceId: string) =>
+    post<WebSource>(`/knowledge-bases/${kbId}/web-sources/${sourceId}/sync`),
+  toggleWebSource: (kbId: string, sourceId: string, enabled: boolean) =>
+    post<WebSource>(`/knowledge-bases/${kbId}/web-sources/${sourceId}/enabled?enabled=${enabled}`),
+  deleteWebSource: (kbId: string, sourceId: string) =>
+    del<void>(`/knowledge-bases/${kbId}/web-sources/${sourceId}`),
+
+  annotations: (kbId: string) => get<KbAnnotation[]>(`/knowledge-bases/${kbId}/annotations`),
+  createAnnotation: (kbId: string, body: { question?: string; correctedAnswer: string; chunkId?: string }) =>
+    post<KbAnnotation>(`/knowledge-bases/${kbId}/annotations`, body),
+  applyAnnotation: (kbId: string, annotationId: string) =>
+    post<KbAnnotation>(`/knowledge-bases/${kbId}/annotations/${annotationId}/apply`),
 
   documents: (kbId: string) => get<DocumentView[]>(`/knowledge-bases/${kbId}/documents`),
   deleteDocument: (kbId: string, documentId: string) =>

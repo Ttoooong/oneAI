@@ -12,7 +12,8 @@ public final class AuthDtos {
     public record RegisterRequest(
             @NotBlank @Email String email,
             @NotBlank @Size(min = 8, max = 72) String password,
-            @NotBlank @Size(max = 64) String tenantName) {
+            @Size(max = 64) String tenantName,
+            String inviteToken) {
     }
 
     public record LoginRequest(
@@ -30,6 +31,25 @@ public final class AuthDtos {
     }
 
     public record MeView(UserView user, TenantView tenant) {
+    }
+
+    public record ForgotPasswordRequest(@NotBlank @Email String email) {
+    }
+
+    public record ResetPasswordRequest(@NotBlank String token, @NotBlank @Size(min = 8, max = 72) String password) {
+    }
+
+    public record VerifyEmailRequest(@NotBlank String token) {
+    }
+
+    public record OAuthUrlView(String url, String state) {
+    }
+
+    public record OAuthCallbackRequest(@NotBlank String code, String state) {
+    }
+
+    /** 邮件类操作的统一回执：不暴露邮箱是否存在。 */
+    public record MessageView(String message) {
     }
 
     private AuthDtos() {

@@ -15,5 +15,7 @@ public interface KbChunkRepository extends JpaRepository<KbChunkEntity, String> 
 
     long countByTenantIdAndKbId(String tenantId, String kbId);
 
+    long countByTenantId(String tenantId);
+
     void deleteByTenantIdAndDocumentId(String tenantId, String documentId);
 }

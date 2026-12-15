@@ -38,7 +38,7 @@ public class WebConfig {
         FilterRegistrationBean<AuthFilter> bean = new FilterRegistrationBean<>(
                 new AuthFilter(jwtService, apiKeyService, objectMapper));
         bean.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
-        bean.addUrlPatterns("/api/*");
+        bean.addUrlPatterns("/api/*", "/v1/*");
         return bean;
     }
 

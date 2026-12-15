@@ -33,6 +33,7 @@
             <div v-for="(cite, index) in msg.citations" :key="cite.chunkId" class="citation">
               <span class="cite-index">[{{ index + 1 }}]</span>
               <span class="cite-doc">{{ cite.documentName }}</span>
+              <span v-if="cite.pageNo" class="tag">第 {{ cite.pageNo }} 页</span>
               <span class="cite-score">相似度 {{ cite.score.toFixed(3) }}</span>
               <p class="cite-snippet">{{ cite.snippet }}</p>
             </div>

@@ -74,6 +74,7 @@ public class WorkflowEngine {
     private final RetrievalService retrievalService;
     private final ChatModel chatModel;
     private final McpService mcpService;
+    private final PluginService pluginService;
     private final WorkflowRunRepository runRepository;
     private final FileRepository fileRepository;
     private final ObjectStorage objectStorage;
@@ -82,13 +83,15 @@ public class WorkflowEngine {
     private final ExecutorService codeExecutor;
 
     public WorkflowEngine(AppService appService, RetrievalService retrievalService, ChatModel chatModel,
-                          McpService mcpService, WorkflowRunRepository runRepository,
+                          McpService mcpService, PluginService pluginService,
+                          WorkflowRunRepository runRepository,
                           FileRepository fileRepository, ObjectStorage objectStorage,
                           ObjectMapper objectMapper) {
         this.appService = appService;
         this.retrievalService = retrievalService;
         this.chatModel = chatModel;
         this.mcpService = mcpService;
+        this.pluginService = pluginService;
         this.runRepository = runRepository;
         this.fileRepository = fileRepository;
         this.objectStorage = objectStorage;
@@ -103,6 +106,31 @@ public class WorkflowEngine {
     }
 
     public WorkflowRunView run(String tenantId, String appId, String input) {
+        return execute(tenantId, appId, input, null, Map.of(), 0);
+    }
+
+    /**
+     * 断点重跑：复用历史输入，并把目标节点之前各节点的输出作为变量预置，
+     * 从指定节点继续执行，避免重复消耗上游的模型与外部调用。
+     */
+    public WorkflowRunView replay(String tenantId, String appId, String runId, String fromNodeId) {
+        WorkflowRunEntity previous = runRepository.findById(runId)
+                .filter(entity -> entity.getTenantId().equals(tenantId) && entity.getAppId().equals(appId))
+                .orElseThrow(() -> ApiException.notFound("运行记录不存在"));
+        Map<String, String> seed = new LinkedHashMap<>();
+        if (fromNodeId != null && !fromNodeId.isBlank()) {
+            for (WorkflowStepView step : readSteps(previous.getSteps())) {
+                seed.put(step.nodeId() + ".text", step.output());
+                if (step.nodeId().equals(fromNodeId)) {
+                    break;
+                }
+            }
+        }
+        return execute(tenantId, appId, previous.getInput(), fromNodeId, seed, 0);
+    }
+
+    private WorkflowRunView execute(String tenantId, String appId, String input, String startNodeId,
+                                    Map<String, String> seedVars, int depth) {
         AppEntity app = appService.require(tenantId, appId);
         if (!"WORKFLOW".equals(app.getType())) {
             throw ApiException.validation("该应用不是工作流类型");
@@ -122,12 +150,15 @@ public class WorkflowEngine {
         Map<String, String> vars = new HashMap<>();
         vars.put("input", runInput);
         readAppVariables(config).forEach((key, value) -> vars.put("global." + key, value));
+        vars.putAll(seedVars);
 
         Map<String, WorkflowNode> nodeById = new LinkedHashMap<>();
         nodes.forEach(node -> nodeById.put(node.id(), node));
 
         Deque<String> queue = new ArrayDeque<>();
-        String startId = nodes.stream()
+        String startId = startNodeId != null && nodeById.containsKey(startNodeId)
+                ? startNodeId
+                : nodes.stream()
                 .filter(node -> "START".equalsIgnoreCase(node.type()))
                 .map(WorkflowNode::id)
                 .findFirst()
@@ -152,7 +183,7 @@ public class WorkflowEngine {
                 }
                 long nodeBegin = System.currentTimeMillis();
                 String nodeInput = describeInput(node, vars, runInput);
-                NodeResult result = executeNode(node, vars, runInput, tenantId, config);
+                NodeResult result = executeNode(node, vars, runInput, tenantId, config, depth);
                 int cost = (int) (System.currentTimeMillis() - nodeBegin);
                 steps.add(new WorkflowStepView(node.id(), node.name(), node.type(), "SUCCESS",
                         truncate(nodeInput, 600), truncate(result.output(), 4000), cost));
@@ -235,7 +266,7 @@ public class WorkflowEngine {
     }
 
     private NodeResult executeNode(WorkflowNode node, Map<String, String> vars, String input,
-                                   String tenantId, Map<String, Object> appConfig) {
+                                   String tenantId, Map<String, Object> appConfig, int depth) {
         Map<String, Object> cfg = node.config() == null ? Map.of() : node.config();
         String type = node.type() == null ? "TEXT" : node.type().toUpperCase();
         return switch (type) {
@@ -246,6 +277,8 @@ public class WorkflowEngine {
             case "KB_SEARCH" -> runKnowledgeSearch(cfg, vars, input, tenantId);
             case "HTTP" -> runHttp(cfg, vars, input);
             case "TOOL" -> runTool(cfg, vars, tenantId);
+            case "PLUGIN" -> runPlugin(cfg, vars, tenantId);
+            case "SUBFLOW" -> runSubflow(cfg, vars, input, tenantId, depth);
             case "READ_FILE" -> runReadFile(cfg, vars, tenantId);
             case "CODE" -> runCode(cfg, vars, input);
             case "VARIABLE_UPDATE" -> runVariableUpdate(cfg, vars);
@@ -259,6 +292,38 @@ public class WorkflowEngine {
             case "PARALLEL" -> runParallel(cfg, vars, input);
             default -> throw ApiException.validation("不支持的节点类型：" + node.type());
         };
+    }
+
+    /** 插件节点：按参数渲染后调用 HTTP 插件。 */
+    private NodeResult runPlugin(Map<String, Object> cfg, Map<String, String> vars, String tenantId) {
+        String pluginId = text(cfg, "pluginId", "");
+        if (pluginId.isBlank()) {
+            throw ApiException.validation("插件节点需要选择插件");
+        }
+        Map<String, Object> arguments = parseArguments(render(text(cfg, "arguments", "{}"), vars));
+        return NodeResult.of(pluginService.invoke(tenantId, pluginId, arguments).output());
+    }
+
+    /** 子流程节点：把另一个工作流当成可复用函数，最多嵌套 3 层防止递归失控。 */
+    private NodeResult runSubflow(Map<String, Object> cfg, Map<String, String> vars, String input,
+                                  String tenantId, int depth) {
+        if (depth >= 3) {
+            throw ApiException.validation("子流程嵌套超过 3 层，请检查是否存在递归调用");
+        }
+        String appId = text(cfg, "appId", "");
+        if (appId.isBlank()) {
+            throw ApiException.validation("子流程节点需要选择工作流应用");
+        }
+        String subInput = render(text(cfg, "input", "{{input}}"), vars);
+        if (subInput.isBlank()) {
+            subInput = input;
+        }
+        WorkflowRunView result = execute(tenantId, appId, subInput, null, Map.of(), depth + 1);
+        if ("FAILED".equals(result.status())) {
+            throw ApiException.validation("子流程执行失败：" + result.error());
+        }
+        return NodeResult.withVars(result.output(),
+                Map.of("runId", result.id(), "status", result.status()));
     }
 
     private NodeResult runKnowledgeSearch(Map<String, Object> cfg, Map<String, String> vars, String input,

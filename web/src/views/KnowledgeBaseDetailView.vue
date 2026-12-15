@@ -21,6 +21,8 @@
     <div class="tabs">
       <button class="tab" :class="{ active: tab === 'docs' }" @click="tab = 'docs'">文件</button>
       <button class="tab" :class="{ active: tab === 'search' }" @click="tab = 'search'">检索测试</button>
+      <button class="tab" :class="{ active: tab === 'web' }" @click="openWeb">网页同步</button>
+      <button class="tab" :class="{ active: tab === 'annotations' }" @click="openAnnotations">标注纠错</button>
       <button class="tab" :class="{ active: tab === 'settings' }" @click="tab = 'settings'">配置</button>
       <button class="tab" :class="{ active: tab === 'members' }" @click="openMembers">成员</button>
     </div>
@@ -121,6 +123,7 @@
           <div v-for="chunk in chunks" :key="chunk.id" class="chunk-item" :class="{ disabled: !chunk.enabled }">
             <div class="row row-wrap">
               <span class="tag">#{{ chunk.seq + 1 }}</span>
+              <span v-if="chunk.pageNo" class="tag">第 {{ chunk.pageNo }} 页</span>
               <span class="tag">{{ chunk.tokenCount }} tokens</span>
               <span v-if="chunk.question" class="tag tag-skill">QA</span>
               <span class="space" />
@@ -204,6 +207,105 @@
           </div>
           <div v-if="hit.question" class="chunk-question">问：{{ hit.question }}</div>
           <pre class="chunk-text">{{ hit.content }}</pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- 网页同步 -->
+    <div v-if="tab === 'web'" class="card card-pad">
+      <div class="row row-wrap">
+        <input v-model="webForm.url" class="input" placeholder="https://example.com/docs" style="max-width: 420px" />
+        <input
+          v-model.number="webForm.intervalMinutes"
+          class="input"
+          type="number"
+          min="5"
+          max="1440"
+          style="max-width: 130px"
+          title="同步间隔（分钟）"
+        />
+        <button class="btn btn-primary" :disabled="busy || !webForm.url.trim()" @click="addWebSource">添加数据源</button>
+        <span class="muted">按间隔自动抓取；正文没变化时跳过训练，实现增量同步。</span>
+      </div>
+
+      <div class="table-scroll mt-16">
+        <div v-if="!webSources.length" class="empty">还没有网页数据源。</div>
+        <table v-else>
+          <thead>
+            <tr>
+              <th>URL</th>
+              <th style="width: 100px">间隔</th>
+              <th style="width: 110px">上次状态</th>
+              <th style="width: 160px">上次同步</th>
+              <th style="width: 220px">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="source in webSources" :key="source.id">
+              <td>
+                <div class="mono source-url">{{ source.url }}</div>
+                <div v-if="source.lastError" class="doc-error">{{ source.lastError }}</div>
+              </td>
+              <td>{{ source.intervalMinutes }} 分钟</td>
+              <td>
+                <span class="tag" :class="source.lastStatus === 'FAILED' ? 'tag-failed' : source.lastStatus === 'SUCCESS' ? 'tag-ready' : ''">
+                  {{ source.lastStatus || '未同步' }}
+                </span>
+              </td>
+              <td class="muted">{{ source.lastSyncAt ? formatTime(source.lastSyncAt) : '-' }}</td>
+              <td>
+                <div class="row row-wrap">
+                  <button class="btn btn-sm" :disabled="busy" @click="syncWebSource(source)">立即同步</button>
+                  <button class="btn btn-sm" @click="toggleWebSource(source)">{{ source.enabled ? '停用' : '启用' }}</button>
+                  <button class="btn btn-sm btn-danger" @click="removeWebSource(source)">删除</button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 标注纠错 -->
+    <div v-if="tab === 'annotations'" class="split">
+      <div class="card card-pad">
+        <div class="panel-title">新增纠错</div>
+        <div class="field">
+          <label>关联分块 ID（可选，填写后可一键回流）</label>
+          <input v-model="annotationForm.chunkId" class="input" placeholder="在「文件 → 分块」里复制分块 ID" />
+        </div>
+        <div class="field">
+          <label>问题</label>
+          <input v-model="annotationForm.question" class="input" placeholder="这条知识通常回答什么问题" />
+        </div>
+        <div class="field">
+          <label>正确答案</label>
+          <textarea v-model="annotationForm.correctedAnswer" class="textarea" rows="5" placeholder="人工修正后的答案" />
+        </div>
+        <button class="btn btn-primary" :disabled="busy || !annotationForm.correctedAnswer.trim()" @click="addAnnotation">
+          提交纠错
+        </button>
+      </div>
+
+      <div class="card card-pad">
+        <div v-if="!annotations.length" class="empty">还没有标注记录。</div>
+        <div v-for="item in annotations" :key="item.id" class="annotation">
+          <div class="row">
+            <span class="tag" :class="item.status === 'APPLIED' ? 'tag-ready' : 'tag-processing'">
+              {{ item.status === 'APPLIED' ? '已回流' : '待应用' }}
+            </span>
+            <span class="space" />
+            <button
+              v-if="item.status !== 'APPLIED' && item.chunkId"
+              class="btn btn-sm btn-primary"
+              :disabled="busy"
+              @click="applyAnnotation(item)"
+            >
+              应用到分块
+            </button>
+          </div>
+          <div v-if="item.question" class="chunk-question">问：{{ item.question }}</div>
+          <pre class="chunk-text">{{ item.correctedAnswer }}</pre>
         </div>
       </div>
     </div>
@@ -314,7 +416,16 @@ import { onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { uploadFile } from '@/api/client'
 import { kbApi } from '@/api/knowledge'
-import type { ChunkView, DocumentView, KbMember, KbSettings, KbView, SearchHit } from '@/api/types'
+import type {
+  ChunkView,
+  DocumentView,
+  KbAnnotation,
+  KbMember,
+  KbSettings,
+  KbView,
+  SearchHit,
+  WebSource
+} from '@/api/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -369,6 +480,119 @@ const settingsForm = reactive<KbSettings>({
 })
 
 const memberForm = reactive({ email: '', role: 'MEMBER' })
+
+const webSources = ref<WebSource[]>([])
+const webForm = reactive({ url: '', intervalMinutes: 60 })
+const annotations = ref<KbAnnotation[]>([])
+const annotationForm = reactive({ chunkId: '', question: '', correctedAnswer: '' })
+
+async function openWeb() {
+  tab.value = 'web'
+  error.value = ''
+  try {
+    webSources.value = await kbApi.webSources(kbId.value)
+  } catch (err) {
+    error.value = (err as Error).message
+  }
+}
+
+async function openAnnotations() {
+  tab.value = 'annotations'
+  error.value = ''
+  try {
+    annotations.value = await kbApi.annotations(kbId.value)
+  } catch (err) {
+    error.value = (err as Error).message
+  }
+}
+
+async function addWebSource() {
+  busy.value = true
+  error.value = ''
+  try {
+    await kbApi.createWebSource(kbId.value, {
+      url: webForm.url.trim(),
+      intervalMinutes: webForm.intervalMinutes
+    })
+    webForm.url = ''
+    showTip('数据源已添加，到达间隔后会自动抓取')
+    await openWeb()
+  } catch (err) {
+    error.value = (err as Error).message
+  } finally {
+    busy.value = false
+  }
+}
+
+async function syncWebSource(source: WebSource) {
+  busy.value = true
+  error.value = ''
+  try {
+    const result = await kbApi.syncWebSource(kbId.value, source.id)
+    showTip(result.lastStatus === 'SKIPPED' ? '内容未变化，已跳过训练' : '同步完成')
+    await Promise.all([openWeb(), load()])
+  } catch (err) {
+    error.value = (err as Error).message
+  } finally {
+    busy.value = false
+  }
+}
+
+async function toggleWebSource(source: WebSource) {
+  try {
+    await kbApi.toggleWebSource(kbId.value, source.id, !source.enabled)
+    await openWeb()
+  } catch (err) {
+    error.value = (err as Error).message
+  }
+}
+
+async function removeWebSource(source: WebSource) {
+  if (!window.confirm('删除该网页数据源？已入库的文档不会被删除。')) {
+    return
+  }
+  try {
+    await kbApi.deleteWebSource(kbId.value, source.id)
+    await openWeb()
+  } catch (err) {
+    error.value = (err as Error).message
+  }
+}
+
+async function addAnnotation() {
+  busy.value = true
+  error.value = ''
+  try {
+    await kbApi.createAnnotation(kbId.value, {
+      chunkId: annotationForm.chunkId.trim() || undefined,
+      question: annotationForm.question.trim() || undefined,
+      correctedAnswer: annotationForm.correctedAnswer.trim()
+    })
+    annotationForm.chunkId = ''
+    annotationForm.question = ''
+    annotationForm.correctedAnswer = ''
+    showTip('纠错已提交')
+    await openAnnotations()
+  } catch (err) {
+    error.value = (err as Error).message
+  } finally {
+    busy.value = false
+  }
+}
+
+async function applyAnnotation(item: KbAnnotation) {
+  busy.value = true
+  error.value = ''
+  try {
+    await kbApi.applyAnnotation(kbId.value, item.id)
+    showTip('已写回分块并重算向量')
+    await openAnnotations()
+  } catch (err) {
+    error.value = (err as Error).message
+  } finally {
+    busy.value = false
+  }
+}
 
 function splitTags(value: string): string[] {
   return value
@@ -694,6 +918,10 @@ function statusClass(status: string) {
   return ''
 }
 
+function formatTime(value: string) {
+  return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '-'
+}
+
 function sourceLabel(type: string) {
   if (type === 'FILE') return '文件'
   if (type === 'LINK') return '链接'
@@ -832,5 +1060,21 @@ onMounted(load)
 .hit:last-child {
   border-bottom: none;
   margin-bottom: 0;
+}
+
+.source-url {
+  max-width: 380px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.annotation {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.annotation:last-child {
+  border-bottom: none;
 }
 </style>

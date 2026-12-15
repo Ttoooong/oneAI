@@ -54,8 +54,36 @@
             <span class="muted">· {{ server.tools.length }} 个工具</span>
           </label>
         </div>
+        <div class="field">
+          <label>应用变量</label>
+          <div v-for="(item, index) in variables" :key="index" class="var-row">
+            <input v-model="item.name" class="input" placeholder="变量名，如 tone" />
+            <input v-model="item.defaultValue" class="input" placeholder="默认值" />
+            <input v-model="item.description" class="input" placeholder="说明（可选）" />
+            <button class="btn btn-sm btn-danger" @click="variables.splice(index, 1)">删除</button>
+          </div>
+          <button class="btn btn-sm" @click="addVariable">添加变量</button>
+          <p class="hint">提示词里用 <code>{{ variableSyntax }}</code> 引用，对话请求可覆盖默认值。</p>
+        </div>
+        <div class="field">
+          <label>工具调用模式</label>
+          <select v-model="toolMode" class="select">
+            <option value="MANUAL">手动：/tool、/plugin 指令</option>
+            <option value="AUTO">自动：模型自主选择工具</option>
+          </select>
+          <p class="hint">自动模式先让模型输出一次工具计划，由服务端执行后再回答。</p>
+        </div>
+        <div class="field">
+          <label>绑定插件</label>
+          <div v-if="!plugins.length" class="muted">还没有插件，可先到插件市场创建。</div>
+          <label v-for="plugin in plugins" :key="plugin.id" class="check-row">
+            <input type="checkbox" :checked="pluginIds.includes(plugin.id)" @change="toggle(pluginIds, plugin.id)" />
+            {{ plugin.name }}
+            <span class="muted">· {{ plugin.method }}</span>
+          </label>
+        </div>
         <div class="muted">
-          工具调用方式：在对话框输入 <code>/tool 工具名 {"参数":"值"}</code>，服务端会执行工具并把结果并入上下文。
+          手动模式下可输入 <code>/tool 工具名 {"参数":"值"}</code> 或 <code>/plugin 插件名 {"参数":"值"}</code>。
         </div>
       </div>
 
@@ -72,7 +100,9 @@
             <div class="msg-body">{{ message.content || (streaming ? '…' : '') }}</div>
             <div v-if="message.citations?.length" class="cites">
               <div v-for="(cite, i) in message.citations" :key="i" class="cite">
-                [{{ i + 1 }}] {{ cite.documentName }} · {{ cite.snippet }}
+                [{{ i + 1 }}] {{ cite.documentName }}
+                <span v-if="cite.pageNo">（第 {{ cite.pageNo }} 页）</span>
+                · {{ cite.snippet }}
               </div>
             </div>
           </div>
@@ -98,14 +128,21 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { get, getToken } from '@/api/client'
+import { pluginApi } from '@/api/apps'
 import { studioApi } from '@/api/studio'
 import { streamChat } from '@/api/sse'
-import type { Citation, KbView, McpServer, Skill, StudioApp } from '@/api/types'
+import type { Citation, KbView, McpServer, Plugin, Skill, StudioApp } from '@/api/types'
 
 interface PreviewMessage {
   role: 'user' | 'assistant'
   content: string
   citations?: Citation[]
+}
+
+interface VariableDraft {
+  name: string
+  defaultValue: string
+  description: string
 }
 
 const route = useRoute()
@@ -117,10 +154,15 @@ const systemPrompt = ref('')
 const kbIds = ref<string[]>([])
 const skillIds = ref<string[]>([])
 const mcpIds = ref<string[]>([])
+const pluginIds = ref<string[]>([])
+const variables = ref<VariableDraft[]>([])
+const toolMode = ref('MANUAL')
 
 const knowledgeBases = ref<KbView[]>([])
 const skills = ref<Skill[]>([])
 const mcpServers = ref<McpServer[]>([])
+const plugins = ref<Plugin[]>([])
+const variableSyntax = '{{变量名}}'
 
 const saving = ref(false)
 const error = ref('')
@@ -133,11 +175,12 @@ const streaming = ref(false)
 async function load() {
   error.value = ''
   try {
-    const [detail, kbs, skillList, servers] = await Promise.all([
+    const [detail, kbs, skillList, servers, pluginList] = await Promise.all([
       studioApi.app(appId.value),
       get<KbView[]>('/knowledge-bases').catch(() => [] as KbView[]),
       studioApi.skills().catch(() => [] as Skill[]),
-      studioApi.mcpServers().catch(() => [] as McpServer[])
+      studioApi.mcpServers().catch(() => [] as McpServer[]),
+      pluginApi.list().catch(() => [] as Plugin[])
     ])
     app.value = detail
     name.value = detail.name
@@ -145,9 +188,13 @@ async function load() {
     kbIds.value = arrayOf(detail.config?.knowledgeBaseIds)
     skillIds.value = arrayOf(detail.config?.skillIds)
     mcpIds.value = arrayOf(detail.config?.mcpServerIds)
+    pluginIds.value = arrayOf(detail.config?.pluginIds)
+    toolMode.value = String(detail.config?.toolMode || 'MANUAL')
+    variables.value = arrayOfVariables(detail.config?.variables)
     knowledgeBases.value = kbs
     skills.value = skillList
     mcpServers.value = servers
+    plugins.value = pluginList
   } catch (err) {
     error.value = (err as Error).message
   }
@@ -155,6 +202,23 @@ async function load() {
 
 function arrayOf(value: unknown): string[] {
   return Array.isArray(value) ? value.map(String) : []
+}
+
+function arrayOfVariables(value: unknown): VariableDraft[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+  return value
+    .filter((item) => item && typeof item === 'object' && item.name)
+    .map((item: Record<string, unknown>) => ({
+      name: String(item.name),
+      defaultValue: String(item.defaultValue ?? ''),
+      description: String(item.description ?? '')
+    }))
+}
+
+function addVariable() {
+  variables.value.push({ name: '', defaultValue: '', description: '' })
 }
 
 function toggle(list: string[], id: string) {
@@ -176,7 +240,10 @@ async function save() {
       systemPrompt: systemPrompt.value,
       knowledgeBaseIds: kbIds.value,
       skillIds: skillIds.value,
-      mcpServerIds: mcpIds.value
+      mcpServerIds: mcpIds.value,
+      pluginIds: pluginIds.value,
+      toolMode: toolMode.value,
+      variables: variables.value.filter((item) => item.name.trim())
     }
     const updated = await studioApi.updateApp(appId.value, { name: name.value, config })
     app.value = updated
@@ -253,6 +320,19 @@ onMounted(load)
   gap: 8px;
   font-size: 13px;
   padding: 3px 0;
+}
+
+.var-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.2fr auto;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 .preview {

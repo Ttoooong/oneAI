@@ -8,6 +8,9 @@ spring:
     hibernate:
       ddl-auto: update
     open-in-view: false
+  # 本地 H2 文件库不跑 MySQL 迁移脚本，避免方言差异
+  flyway:
+    enabled: false
 
 oneai:
   security:

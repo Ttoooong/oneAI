@@ -69,6 +69,19 @@
     </section>
 
     <section class="card card-pad">
+      <h2 class="section-title">OpenAI 兼容调用</h2>
+      <p class="muted">
+        使用 API Key 作为 Bearer Token，可以直接对接 OpenAI 官方 SDK；模型名固定为
+        <code>oneai-chat</code>，流式返回标准 <code>data: ...</code> 与 <code>[DONE]</code>。
+      </p>
+      <pre class="code-block">{{ curlExample }}</pre>
+      <div class="row">
+        <button class="btn btn-sm" @click="copyCurl">复制 curl</button>
+        <span class="muted">POST {{ baseUrl }}/v1/chat/completions</span>
+      </div>
+    </section>
+
+    <section class="card card-pad">
       <h2 class="section-title">用量明细</h2>
       <table v-if="items.length">
         <thead>
@@ -83,7 +96,7 @@
         <tbody>
           <tr v-for="item in items" :key="item.id">
             <td class="muted">{{ formatTime(item.createdAt) }}</td>
-            <td>{{ item.kind === 'CHAT' ? '对话' : '向量化' }}</td>
+            <td>{{ kindLabel(item.kind) }}</td>
             <td class="muted">{{ item.model }}</td>
             <td>{{ item.promptTokens }}</td>
             <td>{{ item.completionTokens }}</td>
@@ -118,6 +131,39 @@ const error = ref('')
 const notice = ref('')
 
 const usage = computed(() => summary.value)
+const baseUrl = typeof window === 'undefined' ? '' : window.location.origin
+const curlExample = computed(
+  () => `curl ${baseUrl}/v1/chat/completions \\
+  -H "Authorization: Bearer <你的 API Key>" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "oneai-chat",
+    "stream": true,
+    "messages": [{"role": "user", "content": "你好"}]
+  }'`
+)
+
+async function copyCurl() {
+  try {
+    await navigator.clipboard.writeText(curlExample.value)
+    notice.value = 'curl 示例已复制'
+  } catch {
+    error.value = '复制失败，请手动选择文本'
+  }
+}
+
+function kindLabel(kind: string) {
+  if (kind === 'CHAT') {
+    return '对话'
+  }
+  if (kind === 'AGENT') {
+    return 'Agent'
+  }
+  if (kind === 'OPENAI') {
+    return 'OpenAI 兼容'
+  }
+  return '向量化'
+}
 
 onMounted(load)
 

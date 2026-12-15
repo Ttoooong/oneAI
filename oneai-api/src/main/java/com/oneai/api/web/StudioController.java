@@ -1,19 +1,27 @@
 package com.oneai.api.web;
 
 import com.oneai.account.AuthContext;
+import com.oneai.account.QuotaService;
 import com.oneai.common.api.ApiError;
 import com.oneai.common.api.ApiResult;
 import com.oneai.common.sse.Sse;
 import com.oneai.contract.studio.StudioDtos.AgentChatRequest;
 import com.oneai.contract.studio.StudioDtos.AppView;
+import com.oneai.contract.studio.StudioDtos.ChatFeedbackRequest;
+import com.oneai.contract.studio.StudioDtos.ChatLogView;
 import com.oneai.contract.studio.StudioDtos.CreateAppRequest;
+import com.oneai.contract.studio.StudioDtos.CreateTriggerRequest;
 import com.oneai.contract.studio.StudioDtos.OverviewView;
+import com.oneai.contract.studio.StudioDtos.ReplayRunRequest;
 import com.oneai.contract.studio.StudioDtos.RunWorkflowRequest;
+import com.oneai.contract.studio.StudioDtos.TriggerView;
 import com.oneai.contract.studio.StudioDtos.UpdateAppRequest;
 import com.oneai.contract.studio.StudioDtos.WorkflowRunView;
 import com.oneai.studio.AgentChatService;
 import com.oneai.studio.AppService;
+import com.oneai.studio.ChatLogService;
 import com.oneai.studio.OverviewService;
+import com.oneai.studio.TriggerService;
 import com.oneai.studio.WorkflowEngine;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -36,7 +44,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
- * 应用编排 API：工作台概览、应用 CRUD、工作流运行与历史、Agent 流式对话。
+ * 应用编排 API：工作台概览、应用 CRUD、工作流运行与历史、触发器、对话日志、Agent 流式对话。
  */
 @RestController
 @RequestMapping("/api/v1/studio")
@@ -48,15 +56,23 @@ public class StudioController {
     private final WorkflowEngine workflowEngine;
     private final AgentChatService agentChatService;
     private final OverviewService overviewService;
+    private final ChatLogService chatLogService;
+    private final TriggerService triggerService;
+    private final QuotaService quotaService;
     private final Executor chatStreamExecutor;
 
     public StudioController(AppService appService, WorkflowEngine workflowEngine,
                             AgentChatService agentChatService, OverviewService overviewService,
+                            ChatLogService chatLogService, TriggerService triggerService,
+                            QuotaService quotaService,
                             @Qualifier("chatStreamExecutor") Executor chatStreamExecutor) {
         this.appService = appService;
         this.workflowEngine = workflowEngine;
         this.agentChatService = agentChatService;
         this.overviewService = overviewService;
+        this.chatLogService = chatLogService;
+        this.triggerService = triggerService;
+        this.quotaService = quotaService;
         this.chatStreamExecutor = chatStreamExecutor;
     }
 
@@ -112,11 +128,63 @@ public class StudioController {
                 workflowEngine.history(AuthContext.tenantId(), appId));
     }
 
+    /** 断点重跑：从指定节点继续，之前节点的输出直接复用。 */
+    @PostMapping("/apps/{appId}/runs/{runId}/replay")
+    public ApiResult<WorkflowRunView> replay(@PathVariable String appId, @PathVariable String runId,
+                                             @RequestBody(required = false) ReplayRunRequest request,
+                                             HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest), workflowEngine.replay(AuthContext.tenantId(),
+                appId, runId, request == null ? null : request.fromNodeId()));
+    }
+
+    @GetMapping("/apps/{appId}/logs")
+    public ApiResult<List<ChatLogView>> logs(@PathVariable String appId, HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                chatLogService.list(AuthContext.tenantId(), appId));
+    }
+
+    @PostMapping("/logs/{logId}/feedback")
+    public ApiResult<ChatLogView> feedback(@PathVariable String logId,
+                                           @Valid @RequestBody ChatFeedbackRequest request,
+                                           HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                chatLogService.feedback(AuthContext.tenantId(), logId, request));
+    }
+
+    @GetMapping("/apps/{appId}/triggers")
+    public ApiResult<List<TriggerView>> triggers(@PathVariable String appId, HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                triggerService.list(AuthContext.tenantId(), appId));
+    }
+
+    @PostMapping("/apps/{appId}/triggers")
+    public ApiResult<TriggerView> createTrigger(@PathVariable String appId,
+                                                @Valid @RequestBody CreateTriggerRequest request,
+                                                HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                triggerService.create(AuthContext.tenantId(), appId, request));
+    }
+
+    @PostMapping("/triggers/{triggerId}/enabled")
+    public ApiResult<TriggerView> toggleTrigger(@PathVariable String triggerId,
+                                                @RequestParam boolean enabled,
+                                                HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                triggerService.setEnabled(AuthContext.tenantId(), triggerId, enabled));
+    }
+
+    @DeleteMapping("/triggers/{triggerId}")
+    public ApiResult<Void> deleteTrigger(@PathVariable String triggerId, HttpServletRequest servletRequest) {
+        triggerService.delete(AuthContext.tenantId(), triggerId);
+        return ApiResult.ok(RequestIds.of(servletRequest), null);
+    }
+
     @PostMapping(value = "/apps/{appId}/completions", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter completions(@PathVariable String appId,
                                   @Valid @RequestBody AgentChatRequest request) {
         String tenantId = AuthContext.tenantId();
         String userId = AuthContext.userId() == null ? "service" : AuthContext.userId();
+        quotaService.check(tenantId);
 
         SseEmitter emitter = new SseEmitter(0L);
         AgentChatService.Preparation preparation = agentChatService.prepare(tenantId, appId, request);
@@ -125,7 +193,7 @@ public class StudioController {
             try {
                 emitter.send(SseEmitter.event().name(Sse.EVENT_CITATIONS)
                         .data(preparation.citations(), MediaType.APPLICATION_JSON));
-                agentChatService.streamAnswer(tenantId, userId, preparation, delta -> {
+                String answer = agentChatService.streamAnswer(tenantId, userId, preparation, delta -> {
                     try {
                         emitter.send(SseEmitter.event().name(Sse.EVENT_DELTA)
                                 .data(delta, MediaType.TEXT_PLAIN));
@@ -133,8 +201,9 @@ public class StudioController {
                         throw new IllegalStateException("客户端已断开", ex);
                     }
                 });
+                String logId = chatLogService.record(tenantId, appId, userId, request.message(), answer).getId();
                 emitter.send(SseEmitter.event().name(Sse.EVENT_DONE)
-                        .data("{}", MediaType.APPLICATION_JSON));
+                        .data("{\"logId\":\"" + logId + "\"}", MediaType.APPLICATION_JSON));
                 emitter.complete();
             } catch (Exception ex) {
                 log.warn("agent stream failed", ex);

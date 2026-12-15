@@ -14,6 +14,8 @@ export type NodeFieldType =
   | 'kb-multi'
   | 'mcp-server'
   | 'mcp-tool'
+  | 'plugin'
+  | 'workflow-app'
   | 'json'
   | 'list'
 
@@ -483,6 +485,46 @@ export const NODE_DEFS: NodeDef[] = [
       { key: 'body', label: '请求体（JSON）', type: 'json', rows: 4, placeholder: '{"query":"{{input}}"}' }
     ],
     defaults: { method: 'GET', url: '', headers: '', body: '' }
+  },
+  {
+    type: 'PLUGIN',
+    label: '调用插件',
+    group: '工具',
+    color: '#7c3aed',
+    icon: '插',
+    desc: '调用插件市场里的 HTTP 插件，跨应用复用',
+    fields: [
+      { key: 'pluginId', label: '插件', type: 'plugin' },
+      {
+        key: 'arguments',
+        label: '参数（JSON）',
+        type: 'json',
+        rows: 4,
+        placeholder: '{"city":"{{input}}"}',
+        help: '支持变量占位，例如 {"text":"{{input}}"}'
+      }
+    ],
+    defaults: { pluginId: '', arguments: '{}' }
+  },
+  {
+    type: 'SUBFLOW',
+    label: '子流程',
+    group: '工具',
+    color: '#0e7490',
+    icon: '子',
+    desc: '调用另一个工作流，最多嵌套 3 层',
+    fields: [
+      { key: 'appId', label: '工作流', type: 'workflow-app' },
+      {
+        key: 'input',
+        label: '子流程输入',
+        type: 'textarea',
+        rows: 3,
+        placeholder: '{{input}}',
+        help: '子流程的输出会作为本节点结果'
+      }
+    ],
+    defaults: { appId: '', input: '{{input}}' }
   }
 ]
 

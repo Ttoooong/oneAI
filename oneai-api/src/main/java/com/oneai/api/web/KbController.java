@@ -5,20 +5,27 @@ import com.oneai.common.api.ApiResult;
 import com.oneai.contract.kb.KbDtos.AddMemberRequest;
 import com.oneai.contract.kb.KbDtos.ChunkView;
 import com.oneai.contract.kb.KbDtos.CreateChunkRequest;
+import com.oneai.contract.kb.KbDtos.AnnotationView;
+import com.oneai.contract.kb.KbDtos.CreateAnnotationRequest;
 import com.oneai.contract.kb.KbDtos.CreateKbRequest;
+import com.oneai.contract.kb.KbDtos.CreateWebSourceRequest;
 import com.oneai.contract.kb.KbDtos.DocumentView;
 import com.oneai.contract.kb.KbDtos.IngestFileRequest;
 import com.oneai.contract.kb.KbDtos.IngestLinkRequest;
 import com.oneai.contract.kb.KbDtos.IngestTextRequest;
 import com.oneai.contract.kb.KbDtos.KbView;
 import com.oneai.contract.kb.KbDtos.MemberView;
+import com.oneai.contract.kb.KbDtos.MoveKbRequest;
 import com.oneai.contract.kb.KbDtos.SearchRequest;
 import com.oneai.contract.kb.KbDtos.SearchResponse;
 import com.oneai.contract.kb.KbDtos.UpdateChunkRequest;
 import com.oneai.contract.kb.KbDtos.UpdateKbRequest;
+import com.oneai.contract.kb.KbDtos.WebSourceView;
 import com.oneai.dal.entity.KnowledgeBaseEntity;
+import com.oneai.kb.KbAnnotationService;
 import com.oneai.kb.KbMemberService;
 import com.oneai.kb.KbService;
+import com.oneai.kb.KbWebSourceService;
 import com.oneai.kb.RetrievalService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -43,12 +50,17 @@ public class KbController {
     private final KbService kbService;
     private final RetrievalService retrievalService;
     private final KbMemberService memberService;
+    private final KbWebSourceService webSourceService;
+    private final KbAnnotationService annotationService;
 
     public KbController(KbService kbService, RetrievalService retrievalService,
-                        KbMemberService memberService) {
+                        KbMemberService memberService, KbWebSourceService webSourceService,
+                        KbAnnotationService annotationService) {
         this.kbService = kbService;
         this.retrievalService = retrievalService;
         this.memberService = memberService;
+        this.webSourceService = webSourceService;
+        this.annotationService = annotationService;
     }
 
     @GetMapping
@@ -194,5 +206,76 @@ public class KbController {
                                         HttpServletRequest servletRequest) {
         memberService.remove(AuthContext.tenantId(), kbId, memberId);
         return ApiResult.ok(RequestIds.of(servletRequest), null);
+    }
+
+    /** 目录树移动：parentId 为空表示移到根目录。 */
+    @PostMapping("/{kbId}/move")
+    public ApiResult<KbView> move(@PathVariable String kbId,
+                                  @RequestBody(required = false) MoveKbRequest request,
+                                  HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                kbService.move(AuthContext.tenantId(), kbId, request == null ? null : request.parentId()));
+    }
+
+    @GetMapping("/{kbId}/web-sources")
+    public ApiResult<List<WebSourceView>> webSources(@PathVariable String kbId,
+                                                     HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                webSourceService.list(AuthContext.tenantId(), kbId));
+    }
+
+    @PostMapping("/{kbId}/web-sources")
+    public ApiResult<WebSourceView> createWebSource(@PathVariable String kbId,
+                                                    @Valid @RequestBody CreateWebSourceRequest request,
+                                                    HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                webSourceService.create(AuthContext.tenantId(), kbId, request));
+    }
+
+    @PostMapping("/{kbId}/web-sources/{sourceId}/sync")
+    public ApiResult<WebSourceView> syncWebSource(@PathVariable String kbId,
+                                                  @PathVariable String sourceId,
+                                                  HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                webSourceService.syncNow(AuthContext.tenantId(), sourceId));
+    }
+
+    @PostMapping("/{kbId}/web-sources/{sourceId}/enabled")
+    public ApiResult<WebSourceView> toggleWebSource(@PathVariable String kbId,
+                                                    @PathVariable String sourceId,
+                                                    @RequestParam boolean enabled,
+                                                    HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                webSourceService.setEnabled(AuthContext.tenantId(), sourceId, enabled));
+    }
+
+    @DeleteMapping("/{kbId}/web-sources/{sourceId}")
+    public ApiResult<Void> deleteWebSource(@PathVariable String kbId, @PathVariable String sourceId,
+                                           HttpServletRequest servletRequest) {
+        webSourceService.delete(AuthContext.tenantId(), sourceId);
+        return ApiResult.ok(RequestIds.of(servletRequest), null);
+    }
+
+    @GetMapping("/{kbId}/annotations")
+    public ApiResult<List<AnnotationView>> annotations(@PathVariable String kbId,
+                                                       HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                annotationService.list(AuthContext.tenantId(), kbId));
+    }
+
+    @PostMapping("/{kbId}/annotations")
+    public ApiResult<AnnotationView> createAnnotation(@PathVariable String kbId,
+                                                      @Valid @RequestBody CreateAnnotationRequest request,
+                                                      HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest), annotationService.create(
+                AuthContext.tenantId(), AuthContext.userId(), kbId, request));
+    }
+
+    @PostMapping("/{kbId}/annotations/{annotationId}/apply")
+    public ApiResult<AnnotationView> applyAnnotation(@PathVariable String kbId,
+                                                     @PathVariable String annotationId,
+                                                     HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                annotationService.apply(AuthContext.tenantId(), kbId, annotationId));
     }
 }

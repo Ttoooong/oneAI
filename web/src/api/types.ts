@@ -71,6 +71,7 @@ export interface ChunkView {
   question: string | null
   tokenCount: number
   enabled: boolean
+  pageNo: number | null
   createdAt: string
 }
 
@@ -83,6 +84,33 @@ export interface KbMember {
   createdAt: string
 }
 
+/** 网页同步数据源。 */
+export interface WebSource {
+  id: string
+  kbId: string
+  url: string
+  intervalMinutes: number
+  enabled: boolean
+  lastStatus: string | null
+  lastError: string | null
+  lastSyncAt: string | null
+  documentId: string | null
+  createdAt: string
+}
+
+/** 标注纠错。 */
+export interface KbAnnotation {
+  id: string
+  kbId: string
+  documentId: string | null
+  chunkId: string | null
+  question: string | null
+  originalAnswer: string | null
+  correctedAnswer: string
+  status: string
+  createdAt: string
+}
+
 export interface SearchHit {
   chunkId: string
   documentId: string
@@ -91,6 +119,7 @@ export interface SearchHit {
   question: string | null
   score: number
   source: string
+  pageNo: number | null
 }
 
 export interface SearchResponse {
@@ -119,6 +148,7 @@ export interface Citation {
   documentName: string
   snippet: string
   score: number
+  pageNo: number | null
 }
 
 export interface ApiKeyView {
@@ -266,4 +296,107 @@ export interface StudioOverview {
   workflowRuns: number
   usage: UsageSummary
   recentApps: StudioApp[]
+}
+
+/** 应用对话日志。 */
+export interface ChatLog {
+  id: string
+  appId: string
+  question: string
+  answer: string
+  feedback: string | null
+  feedbackComment: string | null
+  createdAt: string
+}
+
+/** 工作流触发器。 */
+export interface WorkflowTrigger {
+  id: string
+  appId: string
+  type: string
+  cron: string | null
+  token: string
+  hookPath: string | null
+  input: string | null
+  enabled: boolean
+  lastRunAt: string | null
+  createdAt: string
+}
+
+export interface PluginParam {
+  name: string
+  type: string
+  description: string
+  required: boolean
+}
+
+/** HTTP 插件。 */
+export interface Plugin {
+  id: string
+  name: string
+  description: string | null
+  method: string
+  url: string
+  headers: Record<string, string>
+  bodyTemplate: string | null
+  params: PluginParam[]
+  enabled: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface Workspace {
+  id: string
+  name: string
+  slug: string
+  role: string
+  current: boolean
+}
+
+export interface Invite {
+  id: string
+  token: string
+  tenantId: string
+  tenantName: string | null
+  email: string | null
+  role: string
+  status: string
+  expiresAt: string
+  createdAt: string
+}
+
+export interface InvitePreview {
+  tenantName: string
+  email: string | null
+  role: string
+  status: string
+  expiresAt: string
+}
+
+export interface Quota {
+  monthlyTokens: number
+  usedTokens: number
+  monthlyRequests: number
+  usedRequests: number
+  rpm: number
+  usedRpm: number
+  windowMinutes: number
+}
+
+export interface MetricsPoint {
+  date: string
+  requests: number
+  tokens: number
+}
+
+export interface Metrics {
+  apps: number
+  chats: number
+  workflowRuns: number
+  failedRuns: number
+  documents: number
+  chunks: number
+  tokensThisMonth: number
+  requestsThisMonth: number
+  daily: MetricsPoint[]
 }

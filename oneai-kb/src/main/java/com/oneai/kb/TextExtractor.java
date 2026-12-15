@@ -49,6 +49,32 @@ public final class TextExtractor {
         return decodeText(bytes);
     }
 
+    /**
+     * 按页提取文本：PDF 返回逐页文本（下标 0 对应第 1 页），其他格式视为单页。
+     * 用于给分块标注页码，前端引用可直接定位到原文档页码。
+     */
+    public static java.util.List<String> extractPages(String filename, String contentType, byte[] bytes) {
+        String lower = filename == null ? "" : filename.toLowerCase();
+        if (!lower.endsWith(".pdf") && (contentType == null || !contentType.contains("pdf"))) {
+            return java.util.List.of(extract(filename, contentType, bytes));
+        }
+        try (org.apache.pdfbox.pdmodel.PDDocument document =
+                     org.apache.pdfbox.pdmodel.PDDocument.load(bytes)) {
+            java.util.List<String> pages = new java.util.ArrayList<>();
+            org.apache.pdfbox.text.PDFTextStripper stripper = new org.apache.pdfbox.text.PDFTextStripper();
+            stripper.setSortByPosition(true);
+            for (int page = 1; page <= document.getNumberOfPages(); page++) {
+                stripper.setStartPage(page);
+                stripper.setEndPage(page);
+                pages.add(stripper.getText(document).replaceAll("\\n{3,}", "\n\n").strip());
+            }
+            return pages;
+        } catch (Exception ex) {
+            throw new com.oneai.common.error.ApiException(
+                    com.oneai.common.error.ErrorType.VALIDATION, "PDF 分页解析失败：" + ex.getMessage());
+        }
+    }
+
     private static String extractPdf(byte[] bytes) {
         try (org.apache.pdfbox.pdmodel.PDDocument document =
                      org.apache.pdfbox.pdmodel.PDDocument.load(bytes)) {

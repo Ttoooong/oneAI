@@ -54,6 +54,10 @@ public class KbChunkEntity {
     @Column(nullable = false)
     private boolean enabled;
 
+    /** PDF 等分页文档的页码，从 1 开始；非分页来源为空。 */
+    @Column(name = "page_no")
+    private Integer pageNo;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 

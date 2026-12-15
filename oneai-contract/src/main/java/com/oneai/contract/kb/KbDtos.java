@@ -99,6 +99,7 @@ public final class KbDtos {
             String question,
             int tokenCount,
             boolean enabled,
+            Integer pageNo,
             Instant createdAt) {
     }
 
@@ -125,7 +126,8 @@ public final class KbDtos {
             String content,
             String question,
             double score,
-            String source) {
+            String source,
+            Integer pageNo) {
     }
 
     public record SearchResponse(List<SearchHit> hits, String mode, long durationMs) {
@@ -141,5 +143,47 @@ public final class KbDtos {
     }
 
     public record AddMemberRequest(@NotBlank String email, String role) {
+    }
+
+    public record MoveKbRequest(String parentId) {
+    }
+
+    /** 网页同步数据源：按间隔抓取，内容未变化时跳过重新训练。 */
+    public record WebSourceView(
+            String id,
+            String kbId,
+            String url,
+            int intervalMinutes,
+            boolean enabled,
+            String lastStatus,
+            String lastError,
+            Instant lastSyncAt,
+            String documentId,
+            Instant createdAt) {
+    }
+
+    public record CreateWebSourceRequest(
+            @NotBlank @Size(max = 1024) String url,
+            Integer intervalMinutes,
+            Boolean enabled) {
+    }
+
+    /** 人工标注纠错：把正确答案沉淀回知识库分块。 */
+    public record AnnotationView(
+            String id,
+            String kbId,
+            String documentId,
+            String chunkId,
+            String question,
+            String originalAnswer,
+            String correctedAnswer,
+            String status,
+            Instant createdAt) {
+    }
+
+    public record CreateAnnotationRequest(
+            String question,
+            @NotBlank @Size(max = 20000) String correctedAnswer,
+            String chunkId) {
     }
 }

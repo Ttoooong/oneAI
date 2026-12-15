@@ -8,7 +8,7 @@
 export interface StreamHandlers {
   onCitations?: (citations: unknown[]) => void
   onDelta?: (text: string) => void
-  onDone?: () => void
+  onDone?: (data?: Record<string, unknown>) => void
   onError?: (message: string) => void
 }
 
@@ -120,6 +120,12 @@ function handleFrame(frame: string, handlers: StreamHandlers) {
       }
       break
     case 'done':
+      try {
+        const parsed = JSON.parse(payload)
+        handlers.onDone?.(parsed && typeof parsed === 'object' ? parsed : {})
+      } catch {
+        handlers.onDone?.({})
+      }
       break
     default:
       break

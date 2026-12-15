@@ -179,7 +179,7 @@ public class KbService {
     public DocumentView ingestText(String tenantId, String userId, String kbId, IngestTextRequest request) {
         KnowledgeBaseEntity kb = require(tenantId, kbId);
         return ingest(tenantId, userId, kb, request.name(), request.content(), "TEXT", null,
-                request.folderId(), request.tags());
+                request.folderId(), request.tags(), null);
     }
 
     public DocumentView ingestFile(String tenantId, String userId, String kbId, String fileId,
@@ -188,11 +188,31 @@ public class KbService {
         FileEntity file = fileRepository.findByIdAndTenantId(fileId, tenantId)
                 .orElseThrow(() -> ApiException.notFound("文件不存在"));
         byte[] bytes = objectStorage.get(tenantId, file.getObjectKey());
-        String content = TextExtractor.extract(file.getFilename(), file.getContentType(), bytes);
+        if (isImage(file.getFilename(), file.getContentType())) {
+            // 图片暂不做 OCR：登记一条占位分块，检索命中后可跳转原图，避免静默丢弃文件。
+            String placeholder = "图片文件：" + file.getFilename() + "（"
+                    + (file.getContentType() == null ? "未知类型" : file.getContentType())
+                    + "，" + bytes.length + " 字节）。当前版本未启用文字识别，"
+                    + "此分块仅登记文件元信息，请打开原图查看内容。";
+            return ingest(tenantId, userId, kb, file.getFilename(), placeholder, "IMAGE", file.getId(),
+                    folderId, tags, null);
+        }
+        List<String> pages = TextExtractor.extractPages(file.getFilename(), file.getContentType(), bytes);
+        String content = String.join("\n\n", pages);
         if (content.isBlank()) {
             throw ApiException.validation("文件内容为空或无法解析出文本");
         }
-        return ingest(tenantId, userId, kb, file.getFilename(), content, "FILE", file.getId(), folderId, tags);
+        return ingest(tenantId, userId, kb, file.getFilename(), content, "FILE", file.getId(), folderId, tags,
+                pages.size() > 1 ? pages : null);
+    }
+
+    private static boolean isImage(String filename, String contentType) {
+        if (contentType != null && contentType.toLowerCase().startsWith("image/")) {
+            return true;
+        }
+        String lower = filename == null ? "" : filename.toLowerCase();
+        return lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+                || lower.endsWith(".gif") || lower.endsWith(".webp") || lower.endsWith(".bmp");
     }
 
     /** 链接入库：抓取网页正文后走同样的训练链路。 */
@@ -200,12 +220,12 @@ public class KbService {
                                    String folderId, List<String> tags) {
         KnowledgeBaseEntity kb = require(tenantId, kbId);
         PageFetcher.Page page = PageFetcher.fetch(url);
-        return ingest(tenantId, userId, kb, page.title(), page.text(), "LINK", null, folderId, tags);
+        return ingest(tenantId, userId, kb, page.title(), page.text(), "LINK", null, folderId, tags, null);
     }
 
     private DocumentView ingest(String tenantId, String userId, KnowledgeBaseEntity kb, String name,
                                 String content, String type, String fileId, String folderId,
-                                List<String> tags) {
+                                List<String> tags, List<String> pages) {
         KbSettings settings = readSettings(kb.getSettings());
         String raw = content.length() > MAX_RAW_CONTENT ? content.substring(0, MAX_RAW_CONTENT) : content;
 
@@ -229,7 +249,7 @@ public class KbService {
         documentRepository.save(document);
 
         try {
-            train(tenantId, userId, kb, document, settings);
+            train(tenantId, userId, kb, document, settings, pages);
             document.setStatus("READY");
         } catch (RuntimeException ex) {
             document.setStatus("FAILED");
@@ -258,7 +278,7 @@ public class KbService {
         document.setUpdatedAt(Instant.now());
         documentRepository.save(document);
         try {
-            train(tenantId, userId, kb, document, readSettings(kb.getSettings()));
+            train(tenantId, userId, kb, document, readSettings(kb.getSettings()), null);
             document.setStatus("READY");
         } catch (RuntimeException ex) {
             document.setStatus("FAILED");
@@ -272,8 +292,20 @@ public class KbService {
     }
 
     private void train(String tenantId, String userId, KnowledgeBaseEntity kb, KbDocumentEntity document,
-                       KbSettings settings) {
-        List<String> pieces = split(document.getRawContent(), settings);
+                       KbSettings settings, List<String> pages) {
+        List<String> pieces = new ArrayList<>();
+        List<Integer> pageNos = new ArrayList<>();
+        if (pages != null && pages.size() > 1) {
+            // 分页文档逐页切分，让每个分块都能带出页码引用
+            for (int page = 0; page < pages.size(); page++) {
+                for (String piece : split(pages.get(page), settings)) {
+                    pieces.add(piece);
+                    pageNos.add(page + 1);
+                }
+            }
+        } else {
+            pieces.addAll(split(document.getRawContent(), settings));
+        }
         if (pieces.isEmpty()) {
             throw ApiException.validation("内容为空，无法入库");
         }
@@ -306,6 +338,7 @@ public class KbService {
             chunk.setSeq(i);
             chunk.setContent(chunkContent);
             chunk.setQuestion(questions.size() > i ? questions.get(i) : null);
+            chunk.setPageNo(pageNos.isEmpty() ? null : pageNos.get(i));
             chunk.setTokenCount(tokens);
             chunk.setEnabled(true);
             chunk.setCreatedAt(Instant.now());
@@ -486,6 +519,60 @@ public class KbService {
         StringBuilder answer = new StringBuilder();
         chatModel.stream(messages, answer::append);
         return answer.toString();
+    }
+
+    /**
+     * 目录树移动：目标必须是目录，且不能移动到自己的子树里。
+     */
+    @Transactional
+    public KbView move(String tenantId, String kbId, String parentId) {
+        KnowledgeBaseEntity entity = require(tenantId, kbId);
+        if (parentId == null || parentId.isBlank()) {
+            entity.setParentId(null);
+        } else {
+            if (parentId.equals(kbId)) {
+                throw ApiException.validation("不能移动到自身");
+            }
+            KnowledgeBaseEntity parent = require(tenantId, parentId);
+            if (!"FOLDER".equals(parent.getType())) {
+                throw ApiException.validation("目标不是目录，无法放入");
+            }
+            String cursor = parent.getParentId();
+            int guard = 0;
+            while (cursor != null && guard++ < 50) {
+                if (cursor.equals(kbId)) {
+                    throw ApiException.validation("不能移动到自己的子目录");
+                }
+                String current = cursor;
+                cursor = kbRepository.findByIdAndTenantId(current, tenantId)
+                        .map(KnowledgeBaseEntity::getParentId).orElse(null);
+            }
+            entity.setParentId(parentId);
+        }
+        entity.setUpdatedAt(Instant.now());
+        kbRepository.save(entity);
+        return toView(entity,
+                documentRepository.countByTenantIdAndKbId(tenantId, kbId),
+                chunkRepository.countByTenantIdAndKbId(tenantId, kbId));
+    }
+
+    /** 标注纠错回流：把人工修正写回分块并重算向量。 */
+    @Transactional
+    public ChunkView applyCorrection(String tenantId, String kbId, String chunkId, String question,
+                                     String correctedAnswer) {
+        require(tenantId, kbId);
+        KbChunkEntity chunk = chunkRepository.findById(chunkId)
+                .filter(item -> item.getTenantId().equals(tenantId) && item.getKbId().equals(kbId))
+                .orElseThrow(() -> ApiException.notFound("分块不存在"));
+        chunk.setContent(correctedAnswer);
+        chunk.setTokenCount(TokenCounter.estimate(correctedAnswer));
+        if (question != null && !question.isBlank()) {
+            chunk.setQuestion(question.strip());
+        }
+        chunk.setUpdatedAt(Instant.now());
+        chunkRepository.save(chunk);
+        reindexChunk(chunk);
+        return toChunkView(chunk);
     }
 
     @Transactional(readOnly = true)
@@ -724,7 +811,8 @@ public class KbService {
 
     private static ChunkView toChunkView(KbChunkEntity chunk) {
         return new ChunkView(chunk.getId(), chunk.getDocumentId(), chunk.getSeq(), chunk.getContent(),
-                chunk.getQuestion(), chunk.getTokenCount(), chunk.isEnabled(), chunk.getCreatedAt());
+                chunk.getQuestion(), chunk.getTokenCount(), chunk.isEnabled(), chunk.getPageNo(),
+                chunk.getCreatedAt());
     }
 
     private static String truncate(String value, int max) {

@@ -26,7 +26,7 @@ public final class ChatDtos {
     }
 
     public record Citation(String chunkId, String documentId, String documentName,
-                            String snippet, double score) {
+                            String snippet, double score, Integer pageNo) {
     }
 
     private ChatDtos() {

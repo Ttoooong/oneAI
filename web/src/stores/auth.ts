@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { get, post, setToken } from '@/api/client'
+import { workspaceApi } from '@/api/workspace'
 import type { AuthView, TenantView, UserView } from '@/api/types'
 
 interface AuthState {
@@ -50,13 +51,27 @@ export const useAuthStore = defineStore('auth', {
       return auth
     },
 
-    async register(email: string, password: string, tenantName: string) {
-      const auth = await post<AuthView>('/auth/register', { email, password, tenantName })
+    async register(email: string, password: string, tenantName: string, inviteToken?: string) {
+      const auth = await post<AuthView>('/auth/register', { email, password, tenantName, inviteToken })
+      this.applyAuth(auth)
+      return auth
+    },
+
+    applyAuth(auth: AuthView) {
       setToken(auth.token)
       this.user = auth.user
       this.tenant = auth.tenant
       this.ready = true
-      return auth
+    },
+
+    /** 切换工作空间：后端用目标租户重新签发 JWT。 */
+    async switchWorkspace(tenantId: string) {
+      this.applyAuth(await workspaceApi.switchTenant(tenantId))
+    },
+
+    /** 接受邀请后自动进入邀请方的工作空间。 */
+    async acceptInvite(token: string) {
+      this.applyAuth(await workspaceApi.acceptInvite(token))
     },
 
     logout() {

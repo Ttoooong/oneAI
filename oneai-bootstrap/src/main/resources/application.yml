@@ -15,11 +15,16 @@ spring:
   jpa:
     open-in-view: false
     hibernate:
-      ddl-auto: ${ONEAI_DB_DDL:update}
+      # 生产默认由 Flyway 管理表结构，Hibernate 只做校验，避免不可控的自动改表
+      ddl-auto: ${ONEAI_DB_DDL:validate}
     properties:
       hibernate:
         jdbc:
           time_zone: UTC
+  flyway:
+    enabled: ${ONEAI_FLYWAY:true}
+    locations: classpath:db/migration
+    baseline-on-migrate: true
   servlet:
     multipart:
       max-file-size: 20MB
@@ -31,6 +36,17 @@ oneai:
   security:
     jwt-secret: ${ONEAI_JWT_SECRET:dev-only-secret-change-in-production-32bytes}
     jwt-ttl-hours: ${ONEAI_JWT_TTL_HOURS:72}
+  web:
+    base-url: ${ONEAI_WEB_BASE_URL:http://localhost:3000}
+  quota:
+    monthly-tokens: ${ONEAI_QUOTA_MONTHLY_TOKENS:2000000}
+    monthly-requests: ${ONEAI_QUOTA_MONTHLY_REQUESTS:50000}
+    rpm: ${ONEAI_QUOTA_RPM:120}
+  oauth:
+    github:
+      client-id: ${ONEAI_GITHUB_CLIENT_ID:}
+      client-secret: ${ONEAI_GITHUB_CLIENT_SECRET:}
+      redirect-uri: ${ONEAI_GITHUB_REDIRECT_URI:http://localhost:3000/oauth/callback}
   ai:
     provider: ${ONEAI_AI_PROVIDER:minimax}
     fake:
@@ -69,7 +85,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health,info,metrics,prometheus
   endpoint:
     health:
       show-details: always

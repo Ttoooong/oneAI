@@ -100,7 +100,9 @@ public final class StudioDtos {
     public record AgentChatRequest(
             @NotBlank @Size(max = 20000) String message,
             List<AgentChatMessage> history,
-            List<String> knowledgeBaseIds) {
+            List<String> knowledgeBaseIds,
+            Map<String, String> variables,
+            List<String> fileIds) {
     }
 
     public record McpToolView(String name, String description, Map<String, Object> inputSchema) {
@@ -186,5 +188,95 @@ public final class StudioDtos {
             long workflowRuns,
             UsageSummary usage,
             List<AppView> recentApps) {
+    }
+
+    /** 应用对话日志：控制台对话页与分享页共用。 */
+    public record ChatLogView(
+            String id,
+            String appId,
+            String question,
+            String answer,
+            String feedback,
+            String feedbackComment,
+            Instant createdAt) {
+    }
+
+    public record ChatFeedbackRequest(@NotBlank String feedback, @Size(max = 500) String comment) {
+    }
+
+    /** 工作流触发器：定时（CRON）或 Webhook（公开 token 地址）。 */
+    public record TriggerView(
+            String id,
+            String appId,
+            String type,
+            String cron,
+            String token,
+            String hookPath,
+            String input,
+            boolean enabled,
+            Instant lastRunAt,
+            Instant createdAt) {
+    }
+
+    public record CreateTriggerRequest(
+            @NotBlank String type,
+            String cron,
+            @Size(max = 20000) String input,
+            Boolean enabled) {
+    }
+
+    public record ReplayRunRequest(String fromNodeId) {
+    }
+
+    public record PluginParam(String name, String type, String description, boolean required) {
+    }
+
+    /** HTTP 插件：把外部接口包装成可在工作流、Agent 中复用的工具。 */
+    public record PluginView(
+            String id,
+            String name,
+            String description,
+            String method,
+            String url,
+            Map<String, String> headers,
+            String bodyTemplate,
+            List<PluginParam> params,
+            boolean enabled,
+            Instant createdAt,
+            Instant updatedAt) {
+    }
+
+    public record CreatePluginRequest(
+            @NotBlank @Size(max = 128) String name,
+            @Size(max = 512) String description,
+            String method,
+            @NotBlank @Size(max = 1024) String url,
+            Map<String, String> headers,
+            @Size(max = 20000) String bodyTemplate,
+            List<PluginParam> params,
+            Boolean enabled) {
+    }
+
+    public record UpdatePluginRequest(
+            @Size(max = 128) String name,
+            @Size(max = 512) String description,
+            String method,
+            @Size(max = 1024) String url,
+            Map<String, String> headers,
+            @Size(max = 20000) String bodyTemplate,
+            List<PluginParam> params,
+            Boolean enabled) {
+    }
+
+    public record InvokePluginRequest(Map<String, Object> arguments) {
+    }
+
+    public record InvokePluginResponse(String output, int status) {
+    }
+
+    public record ImportOpenApiRequest(@NotBlank String spec) {
+    }
+
+    public record ImportOpenApiResponse(int imported, List<PluginView> plugins) {
     }
 }

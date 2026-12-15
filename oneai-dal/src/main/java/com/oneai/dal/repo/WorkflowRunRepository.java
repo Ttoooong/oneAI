@@ -9,4 +9,6 @@ public interface WorkflowRunRepository extends JpaRepository<WorkflowRunEntity, 
     List<WorkflowRunEntity> findTop20ByTenantIdAndAppIdOrderByStartedAtDesc(String tenantId, String appId);
 
     long countByTenantId(String tenantId);
+
+    long countByTenantIdAndStatus(String tenantId, String status);
 }

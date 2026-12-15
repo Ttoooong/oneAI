@@ -12,4 +12,6 @@ public interface KbDocumentRepository extends JpaRepository<KbDocumentEntity, St
     Optional<KbDocumentEntity> findByIdAndTenantId(String id, String tenantId);
 
     long countByTenantIdAndKbId(String tenantId, String kbId);
+
+    long countByTenantId(String tenantId);
 }

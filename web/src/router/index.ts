@@ -21,6 +21,30 @@ const routes: RouteRecordRaw[] = [
         name: 'register',
         component: () => import('@/views/RegisterView.vue'),
         meta: { public: true, title: '注册' }
+      },
+      {
+        path: 'forgot-password',
+        name: 'forgot-password',
+        component: () => import('@/views/AuthActionView.vue'),
+        meta: { public: true, title: '找回密码', mode: 'forgot' }
+      },
+      {
+        path: 'reset-password',
+        name: 'reset-password',
+        component: () => import('@/views/AuthActionView.vue'),
+        meta: { public: true, title: '重置密码', mode: 'reset' }
+      },
+      {
+        path: 'verify-email',
+        name: 'verify-email',
+        component: () => import('@/views/AuthActionView.vue'),
+        meta: { public: true, title: '邮箱验证', mode: 'verify' }
+      },
+      {
+        path: 'oauth/callback',
+        name: 'oauth-callback',
+        component: () => import('@/views/OAuthCallbackView.vue'),
+        meta: { public: true, title: '第三方登录' }
       }
     ]
   },
@@ -99,8 +123,44 @@ const routes: RouteRecordRaw[] = [
         name: 'api-keys',
         component: () => import('@/views/ApiKeyView.vue'),
         meta: { title: 'API Key 与用量' }
+      },
+      {
+        path: 'apps',
+        name: 'apps',
+        component: () => import('@/views/AppListView.vue'),
+        meta: { title: '应用' }
+      },
+      {
+        path: 'apps/:appId',
+        name: 'app-chat',
+        component: () => import('@/views/AppChatView.vue'),
+        meta: { title: '应用对话', wide: true }
+      },
+      {
+        path: 'plugins',
+        name: 'plugins',
+        component: () => import('@/views/PluginHubView.vue'),
+        meta: { title: '插件市场' }
+      },
+      {
+        path: 'team',
+        name: 'team',
+        component: () => import('@/views/TeamView.vue'),
+        meta: { title: '团队与邀请' }
+      },
+      {
+        path: 'settings',
+        name: 'settings',
+        component: () => import('@/views/SettingsView.vue'),
+        meta: { title: '设置' }
       }
     ]
+  },
+  {
+    path: '/invite/:token',
+    name: 'invite',
+    component: () => import('@/views/InviteView.vue'),
+    meta: { public: true, title: '接受邀请' }
   },
   {
     path: '/:pathMatch(.*)*',

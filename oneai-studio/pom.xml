@@ -38,6 +38,11 @@
       <artifactId>nashorn-core</artifactId>
       <version>15.4</version>
     </dependency>
+    <!-- 插件市场支持导入 OpenAPI 文档（YAML / JSON） -->
+    <dependency>
+      <groupId>com.fasterxml.jackson.dataformat</groupId>
+      <artifactId>jackson-dataformat-yaml</artifactId>
+    </dependency>
 
     <dependency>
       <groupId>org.springframework.boot</groupId>

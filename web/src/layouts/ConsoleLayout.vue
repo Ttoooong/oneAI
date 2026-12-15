@@ -15,20 +15,35 @@
           <RouterLink v-for="item in group.items" :key="item.to" :to="item.to" class="nav-item">
             <span class="nav-icon">{{ item.icon }}</span>
             <span class="nav-label">{{ item.label }}</span>
-            <span v-if="item.badge" class="nav-badge">{{ item.badge }}</span>
           </RouterLink>
         </div>
       </nav>
 
       <div class="side-foot">
-        <div class="tenant">
+        <div class="tenant tenant-btn" @click="workspaceMenu = !workspaceMenu">
           <span class="avatar">{{ initial }}</span>
           <div class="tenant-text">
             <div class="tenant-name">{{ auth.tenantName || '工作空间' }}</div>
             <div class="tenant-user">{{ auth.displayName || '未登录' }}</div>
           </div>
+          <span class="ws-caret">▾</span>
         </div>
-        <button class="logout" @click="logout">退出</button>
+        <div v-if="workspaceMenu" class="ws-menu">
+          <button
+            v-for="ws in workspaces"
+            :key="ws.id"
+            :class="['ws-item', { active: ws.current }]"
+            @click="switchWorkspace(ws.id)"
+          >
+            <span class="ws-name">{{ ws.name }}</span>
+            <span class="ws-role">{{ roleText(ws.role) }}</span>
+          </button>
+          <RouterLink to="/team" class="ws-item" @click="workspaceMenu = false">
+            <span class="ws-name">团队与邀请</span>
+            <span class="ws-role">管理</span>
+          </RouterLink>
+        </div>
+        <button class="logout" @click="logout">{{ ui.t('logout') }}</button>
       </div>
     </aside>
 
@@ -40,6 +55,10 @@
           <span class="crumb-current">{{ pageTitle }}</span>
         </div>
         <span class="space" />
+        <button class="icon-btn" :title="ui.theme === 'light' ? '切换到深色' : '切换到浅色'" @click="ui.toggleTheme()">
+          {{ ui.theme === 'light' ? '☾' : '☀' }}
+        </button>
+        <RouterLink class="icon-btn" to="/settings" title="设置">⚙</RouterLink>
         <span class="env"><i class="env-dot" />本地环境</span>
         <span class="avatar avatar-sm">{{ initial }}</span>
       </header>
@@ -54,47 +73,95 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { workspaceApi } from '@/api/workspace'
 import { useAuthStore } from '@/stores/auth'
+import { useUiStore } from '@/stores/ui'
+import type { Workspace } from '@/api/types'
 
 const auth = useAuthStore()
+const ui = useUiStore()
 const route = useRoute()
 const router = useRouter()
 
-const groups = [
+const workspaces = ref<Workspace[]>([])
+const workspaceMenu = ref(false)
+
+const groups = computed(() => [
   {
-    title: '平台',
+    title: ui.t('platform'),
     items: [
-      { to: '/dashboard', label: '工作台', icon: '台' },
-      { to: '/workflows', label: '工作流平台', icon: '流' },
-      { to: '/agents', label: 'Agent 平台', icon: 'A' },
-      { to: '/mcp', label: 'MCP Hub', icon: 'M' },
-      { to: '/skills', label: 'Skills Hub', icon: 'S' }
+      { to: '/dashboard', label: ui.t('dashboard'), icon: '台' },
+      { to: '/workflows', label: ui.t('workflows'), icon: '流' },
+      { to: '/agents', label: ui.t('agents'), icon: 'A' },
+      { to: '/mcp', label: ui.t('mcp'), icon: 'M' },
+      { to: '/skills', label: ui.t('skills'), icon: 'S' },
+      { to: '/plugins', label: ui.t('plugins'), icon: 'P' }
     ]
   },
   {
-    title: '资源',
+    title: ui.t('resources'),
     items: [
-      { to: '/knowledge-bases', label: '知识库', icon: '知' },
-      { to: '/chat', label: '对话', icon: '对' }
+      { to: '/apps', label: ui.t('apps'), icon: '应' },
+      { to: '/knowledge-bases', label: ui.t('knowledge'), icon: '知' },
+      { to: '/chat', label: ui.t('chat'), icon: '对' }
     ]
   },
   {
-    title: '开发者',
-    items: [{ to: '/api-keys', label: 'API Key 与用量', icon: 'K' }]
+    title: ui.t('developer'),
+    items: [
+      { to: '/team', label: ui.t('team'), icon: '团' },
+      { to: '/settings', label: ui.t('settings'), icon: '设' },
+      { to: '/api-keys', label: ui.t('apiKeys'), icon: 'K' }
+    ]
   }
-]
+])
 
 const pageTitle = computed(() => String(route.meta.title || '工作台'))
 const initial = computed(() => (auth.displayName || 'U').slice(0, 1).toUpperCase())
 
 onMounted(async () => {
+  ui.init()
   await auth.restore()
   if (!auth.authenticated) {
     router.replace({ name: 'login' })
+    return
   }
+  await loadWorkspaces()
 })
+
+async function loadWorkspaces() {
+  try {
+    workspaces.value = await workspaceApi.workspaces()
+  } catch {
+    workspaces.value = []
+  }
+}
+
+async function switchWorkspace(tenantId: string) {
+  workspaceMenu.value = false
+  if (tenantId === auth.tenant?.id) {
+    return
+  }
+  try {
+    await auth.switchWorkspace(tenantId)
+    // 切换后所有列表都要按新租户重新拉取，直接刷新最稳妥
+    window.location.reload()
+  } catch {
+    await loadWorkspaces()
+  }
+}
+
+function roleText(role: string) {
+  if (role === 'OWNER') {
+    return '所有者'
+  }
+  if (role === 'ADMIN') {
+    return '管理员'
+  }
+  return '成员'
+}
 
 function logout() {
   auth.logout()
@@ -451,5 +518,87 @@ function logout() {
   .main {
     padding: 18px 16px 40px;
   }
+}
+.tenant-btn {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 8px;
+  transition: background 0.15s;
+}
+
+.tenant-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.ws-caret {
+  margin-left: auto;
+  font-size: 10px;
+  color: rgba(226, 232, 244, 0.45);
+}
+
+.ws-menu {
+  margin: 0 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.ws-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+  padding: 8px 10px;
+  border: none;
+  background: transparent;
+  color: rgba(226, 232, 244, 0.8);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ws-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.ws-item.active {
+  background: rgba(59, 130, 246, 0.2);
+  color: #fff;
+}
+
+.ws-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-role {
+  font-size: 11px;
+  color: rgba(226, 232, 244, 0.45);
+  flex-shrink: 0;
+}
+
+.icon-btn {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.icon-btn:hover {
+  color: var(--primary);
+  border-color: #c9d6e8;
 }
 </style>

@@ -160,6 +160,14 @@
                 {{ tool.name }}
               </option>
             </select>
+            <select v-else-if="field.type === 'plugin'" v-model="selected.config[field.key]" class="select">
+              <option value="">请选择插件</option>
+              <option v-for="plugin in plugins" :key="plugin.id" :value="plugin.id">{{ plugin.name }}</option>
+            </select>
+            <select v-else-if="field.type === 'workflow-app'" v-model="selected.config[field.key]" class="select">
+              <option value="">请选择工作流</option>
+              <option v-for="item in workflowApps" :key="item.id" :value="item.id">{{ item.name }}</option>
+            </select>
 
             <textarea
               v-else-if="field.type === 'json'"
@@ -229,6 +237,7 @@
           <button class="tab" :class="{ active: tab === 'output' }" @click="tab = 'output'">输出</button>
           <button class="tab" :class="{ active: tab === 'steps' }" @click="tab = 'steps'">步骤</button>
           <button class="tab" :class="{ active: tab === 'history' }" @click="showHistory">历史</button>
+          <button class="tab" :class="{ active: tab === 'triggers' }" @click="showTriggers">触发器</button>
         </div>
       </div>
 
@@ -263,6 +272,9 @@
               <td><span class="tag">{{ typeLabel(step.type) }}</span></td>
               <td class="muted">{{ step.durationMs }} ms</td>
               <td class="mono">{{ truncate(step.output, 160) }}</td>
+              <td style="width: 110px">
+                <button class="btn btn-sm" :disabled="running" @click="replayFrom(step.nodeId)">从此步重跑</button>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -291,6 +303,65 @@
               <td class="muted">{{ item.durationMs }} ms</td>
               <td class="mono">{{ truncate(item.input, 40) }}</td>
               <td class="mono">{{ truncate(item.output, 60) }}</td>
+              <td style="width: 90px">
+                <button class="btn btn-sm" :disabled="running" @click="replayRun(item.id)">重跑</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div v-if="tab === 'triggers'" class="run-body">
+        <div class="row row-wrap">
+          <select v-model="triggerForm.type" class="select" style="max-width: 140px">
+            <option value="WEBHOOK">Webhook</option>
+            <option value="CRON">定时任务</option>
+          </select>
+          <input
+            v-if="triggerForm.type === 'CRON'"
+            v-model="triggerForm.cron"
+            class="input"
+            placeholder="0 9 * * *"
+            style="max-width: 160px"
+          />
+          <input v-model="triggerForm.input" class="input" placeholder="默认输入（可选）" style="max-width: 260px" />
+          <button class="btn btn-primary" :disabled="busyTrigger" @click="createTrigger">创建触发器</button>
+        </div>
+
+        <div v-if="!triggers.length" class="muted mt-16">
+          还没有触发器。Webhook 会生成公开调用地址；定时任务按 cron 自动运行。
+        </div>
+        <table v-else class="mt-16">
+          <thead>
+            <tr>
+              <th style="width: 80px">类型</th>
+              <th>地址 / 表达式</th>
+              <th style="width: 160px">上次运行</th>
+              <th style="width: 80px">状态</th>
+              <th style="width: 150px">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in triggers" :key="item.id">
+              <td><span class="tag">{{ item.type === 'CRON' ? '定时' : 'Webhook' }}</span></td>
+              <td>
+                <div v-if="item.type === 'WEBHOOK'" class="row">
+                  <span class="mono hook">{{ hookUrl(item) }}</span>
+                  <button class="btn btn-sm" @click="copyHook(item)">复制</button>
+                </div>
+                <span v-else class="mono">{{ item.cron }}</span>
+              </td>
+              <td class="muted">{{ item.lastRunAt ? formatTime(item.lastRunAt) : '-' }}</td>
+              <td>
+                <span class="tag" :class="item.enabled ? 'tag-ready' : 'tag-failed'">
+                  {{ item.enabled ? '启用' : '停用' }}
+                </span>
+              </td>
+              <td>
+                <div class="row">
+                  <button class="btn btn-sm" @click="toggleTrigger(item)">{{ item.enabled ? '停用' : '启用' }}</button>
+                  <button class="btn btn-sm btn-danger" @click="deleteTrigger(item)">删除</button>
+                </div>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -300,11 +371,22 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { get } from '@/api/client'
+import { appApi, pluginApi } from '@/api/apps'
 import { studioApi } from '@/api/studio'
-import type { KbView, McpServer, McpTool, StudioApp, WorkflowEdge, WorkflowNode, WorkflowRun } from '@/api/types'
+import type {
+  KbView,
+  McpServer,
+  McpTool,
+  Plugin,
+  StudioApp,
+  WorkflowEdge,
+  WorkflowNode,
+  WorkflowRun,
+  WorkflowTrigger
+} from '@/api/types'
 import {
   NODE_DEFS,
   NODE_GROUPS,
@@ -330,12 +412,17 @@ const edges = ref<WorkflowEdge[]>([])
 const selectedId = ref('')
 const knowledgeBases = ref<KbView[]>([])
 const mcpServers = ref<McpServer[]>([])
+const plugins = ref<Plugin[]>([])
+const workflowApps = ref<StudioApp[]>([])
+const triggers = ref<WorkflowTrigger[]>([])
+const triggerForm = reactive({ type: 'WEBHOOK', cron: '0 9 * * *', input: '' })
 
 const canvasRef = ref<HTMLElement | null>(null)
 const error = ref('')
 const saving = ref(false)
 const running = ref(false)
 const dirty = ref(false)
+const busyTrigger = ref(false)
 const loaded = ref(false)
 const scale = ref(1)
 
@@ -414,10 +501,12 @@ async function load() {
   error.value = ''
   loaded.value = false
   try {
-    const [detail, kbs, servers] = await Promise.all([
+    const [detail, kbs, servers, pluginList, workflowList] = await Promise.all([
       studioApi.app(appId.value),
       get<KbView[]>('/knowledge-bases').catch(() => [] as KbView[]),
-      studioApi.mcpServers().catch(() => [] as McpServer[])
+      studioApi.mcpServers().catch(() => [] as McpServer[]),
+      pluginApi.list().catch(() => [] as Plugin[]),
+      studioApi.apps('WORKFLOW').catch(() => [] as StudioApp[])
     ])
     app.value = detail
     name.value = detail.name
@@ -426,6 +515,8 @@ async function load() {
     edges.value = Array.isArray(graph.edges) ? JSON.parse(JSON.stringify(graph.edges)) : []
     knowledgeBases.value = kbs
     mcpServers.value = servers
+    plugins.value = pluginList
+    workflowApps.value = workflowList.filter((item) => item.id !== appId.value)
     selectedId.value = nodes.value.length ? nodes.value[0].id : ''
   } catch (err) {
     error.value = (err as Error).message
@@ -640,6 +731,101 @@ async function showHistory() {
     history.value = await studioApi.runs(appId.value)
   } catch (err) {
     error.value = (err as Error).message
+  }
+}
+
+async function replayRun(runId: string) {
+  running.value = true
+  error.value = ''
+  try {
+    runResult.value = await appApi.replayRun(appId.value, runId)
+    tab.value = 'output'
+  } catch (err) {
+    error.value = (err as Error).message
+  } finally {
+    running.value = false
+  }
+}
+
+async function replayFrom(nodeId: string) {
+  if (!runResult.value) {
+    return
+  }
+  running.value = true
+  error.value = ''
+  try {
+    runResult.value = await appApi.replayRun(appId.value, runResult.value.id, nodeId)
+    tab.value = 'output'
+  } catch (err) {
+    error.value = (err as Error).message
+  } finally {
+    running.value = false
+  }
+}
+
+async function showTriggers() {
+  tab.value = 'triggers'
+  try {
+    triggers.value = await appApi.triggers(appId.value)
+  } catch (err) {
+    error.value = (err as Error).message
+  }
+}
+
+async function createTrigger() {
+  busyTrigger.value = true
+  error.value = ''
+  try {
+    if (dirty.value) {
+      await save()
+    }
+    await appApi.createTrigger(appId.value, {
+      type: triggerForm.type,
+      cron: triggerForm.type === 'CRON' ? triggerForm.cron : undefined,
+      input: triggerForm.input || undefined
+    })
+    triggerForm.input = ''
+    await showTriggers()
+  } catch (err) {
+    error.value = (err as Error).message
+  } finally {
+    busyTrigger.value = false
+  }
+}
+
+async function toggleTrigger(item: WorkflowTrigger) {
+  try {
+    await appApi.toggleTrigger(item.id, !item.enabled)
+    await showTriggers()
+  } catch (err) {
+    error.value = (err as Error).message
+  }
+}
+
+async function deleteTrigger(item: WorkflowTrigger) {
+  if (!window.confirm('删除该触发器？')) {
+    return
+  }
+  try {
+    await appApi.deleteTrigger(item.id)
+    await showTriggers()
+  } catch (err) {
+    error.value = (err as Error).message
+  }
+}
+
+function hookUrl(item: WorkflowTrigger) {
+  if (typeof window === 'undefined') {
+    return item.hookPath || ''
+  }
+  return `${window.location.origin}${item.hookPath || ''}`
+}
+
+async function copyHook(item: WorkflowTrigger) {
+  try {
+    await navigator.clipboard.writeText(hookUrl(item))
+  } catch {
+    error.value = '复制失败，请手动选择地址'
   }
 }
 
@@ -1003,5 +1189,12 @@ onBeforeUnmount(() => {
   .canvas {
     min-height: 420px;
   }
+}
+
+.hook {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>
