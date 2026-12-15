@@ -225,6 +225,49 @@ export interface AuditLogResponse {
   items: AuditLogItem[]
 }
 
+/** 知识图谱。 */
+export interface GraphNode {
+  id: string
+  name: string
+  type: string
+  properties: Record<string, unknown>
+}
+
+export interface GraphEdge {
+  id: string
+  sourceId: string
+  targetId: string
+  sourceName: string
+  targetName: string
+  type: string
+  weight: number
+  sourceChunkId: string | null
+}
+
+export interface GraphData {
+  nodes: GraphNode[]
+  edges: GraphEdge[]
+}
+
+export interface GraphStats {
+  nodeCount: number
+  edgeCount: number
+}
+
+export interface GraphSnippet {
+  chunkId: string
+  documentId: string
+  content: string
+  nodeName: string
+}
+
+export interface GraphSearchResult {
+  query: string
+  nodes: GraphNode[]
+  edges: GraphEdge[]
+  snippets: GraphSnippet[]
+}
+
 /** 编排平台：应用、工作流、Agent、MCP、技能。 */
 export interface StudioApp {
   id: string

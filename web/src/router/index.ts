@@ -111,6 +111,12 @@ const routes: RouteRecordRaw[] = [
         name: 'audit',
         component: () => import('@/views/AuditView.vue'),
         meta: { title: '审计日志' }
+      },
+      {
+        path: 'graph',
+        name: 'graph',
+        component: () => import('@/views/GraphView.vue'),
+        meta: { title: '知识图谱' }
       }
     ]
   },

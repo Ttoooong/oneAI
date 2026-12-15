@@ -6,6 +6,9 @@ import { del, get, post, put, request } from './client'
 import type {
   ChunkView,
   DocumentView,
+  GraphData,
+  GraphSearchResult,
+  GraphStats,
   KbMember,
   KbSettings,
   KbView,
@@ -13,8 +16,7 @@ import type {
 } from './types'
 
 export const kbApi = {
-  list: () => get<KbView[]>('/knowledge-bases'),
-  get: (kbId: string) => get<KbView>(`/knowledge-bases/${kbId}`),
+  list: () => get<KbView[]>('/knowledge-bases'),  get: (kbId: string) => get<KbView>(`/knowledge-bases/${kbId}`),
   create: (body: {
     name: string
     description?: string
@@ -70,5 +72,16 @@ export const kbApi = {
       method: 'PUT'
     }),
   removeMember: (kbId: string, memberId: string) =>
-    del<void>(`/knowledge-bases/${kbId}/members/${memberId}`)
+    del<void>(`/knowledge-bases/${kbId}/members/${memberId}`),
+
+  graph: (kbId: string) => get<GraphData>(`/knowledge-bases/${kbId}/graph`),
+  graphStats: (kbId: string) => get<GraphStats>(`/knowledge-bases/${kbId}/graph/stats`),
+  graphIngest: (kbId: string, body: { text?: string; documentId?: string }) =>
+    post<{ entities: number; relations: number; nodeCount: number; edgeCount: number }>(
+      `/knowledge-bases/${kbId}/graph/ingest`,
+      body
+    ),
+  graphSearch: (kbId: string, body: { query: string; depth?: number }) =>
+    post<GraphSearchResult>(`/knowledge-bases/${kbId}/graph/search`, body),
+  clearGraph: (kbId: string) => del<void>(`/knowledge-bases/${kbId}/graph`)
 }

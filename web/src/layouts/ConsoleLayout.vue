@@ -76,6 +76,7 @@ const groups = [
     title: '资源',
     items: [
       { to: '/knowledge-bases', label: '知识库', icon: '知' },
+      { to: '/graph', label: '知识图谱', icon: '图' },
       { to: '/chat', label: '对话', icon: '对' }
     ]
   },
