@@ -62,6 +62,15 @@
       <artifactId>mysql-connector-j</artifactId>
       <scope>runtime</scope>
     </dependency>
+    <!-- 生产环境用 Flyway 管理结构变更，避免 ddl-auto=update 带来的不可控升级 -->
+    <dependency>
+      <groupId>org.flywaydb</groupId>
+      <artifactId>flyway-core</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.flywaydb</groupId>
+      <artifactId>flyway-mysql</artifactId>
+    </dependency>
     <!-- dev 配置用 H2 免安装启动；生产使用 MySQL -->
     <dependency>
       <groupId>com.h2database</groupId>

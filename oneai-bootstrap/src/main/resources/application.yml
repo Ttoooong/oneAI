@@ -20,6 +20,13 @@ spring:
       hibernate:
         jdbc:
           time_zone: UTC
+  flyway:
+    # 默认关闭以兼容本地 ddl-auto=update；生产使用 prod profile 打开并改为 validate
+    enabled: ${ONEAI_FLYWAY_ENABLED:false}
+    baseline-on-migrate: true
+    # 已有库以 V1 为基线，避免对历史表重复建表
+    baseline-version: 1
+    locations: classpath:db/migration
   servlet:
     multipart:
       max-file-size: 20MB
