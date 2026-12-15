@@ -53,6 +53,14 @@ public class McpServerEntity {
     @Column(name = "last_error", length = 1024)
     private String lastError;
 
+    /** 最近一次健康检查时间。 */
+    @Column(name = "last_checked_at")
+    private Instant lastCheckedAt;
+
+    /** 连续失败次数，健康检查成功后归零。 */
+    @Column(name = "consecutive_failures", nullable = false)
+    private int consecutiveFailures;
+
     @Lob
     @Column(columnDefinition = "TEXT")
     private String tools;

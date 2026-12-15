@@ -141,7 +141,14 @@ public final class StudioDtos {
             String lastError,
             List<McpToolView> tools,
             Map<String, String> headers,
+            Instant lastCheckedAt,
+            int consecutiveFailures,
             Instant createdAt) {
+    }
+
+    /** 聚合工具：跨 MCP 服务器的统一工具视图。 */
+    public record AggregateToolView(String serverId, String serverName, String name,
+                                    String description, Map<String, Object> inputSchema) {
     }
 
     public record CreateMcpServerRequest(
@@ -171,8 +178,28 @@ public final class StudioDtos {
             boolean enabled,
             boolean builtin,
             int usageCount,
+            int publishedVersion,
             Instant createdAt,
             Instant updatedAt) {
+    }
+
+    public record PublishSkillRequest(@Size(max = 512) String changelog) {
+    }
+
+    public record SkillVersionView(String id, String skillId, int version, String prompt,
+                                   List<SkillParam> params, String changelog, String publishedBy,
+                                   Instant publishedAt) {
+    }
+
+    public record QuotaPolicyView(String id, String scope, String target, int limitPerMinute,
+                                  boolean enabled, Instant createdAt) {
+    }
+
+    public record CreateQuotaPolicyRequest(
+            @NotBlank @Size(max = 16) String scope,
+            @NotBlank @Size(max = 128) String target,
+            Integer limitPerMinute,
+            Boolean enabled) {
     }
 
     public record CreateSkillRequest(

@@ -9,11 +9,14 @@ import com.oneai.common.error.ApiException;
 import com.oneai.contract.studio.StudioDtos.CreateSkillRequest;
 import com.oneai.contract.studio.StudioDtos.RunSkillResponse;
 import com.oneai.contract.studio.StudioDtos.SkillParam;
+import com.oneai.contract.studio.StudioDtos.SkillVersionView;
 import com.oneai.contract.studio.StudioDtos.SkillView;
 import com.oneai.contract.studio.StudioDtos.UpdateSkillRequest;
 import com.oneai.dal.entity.SkillEntity;
+import com.oneai.dal.entity.SkillVersionEntity;
 import com.oneai.dal.entity.UsageRecordEntity;
 import com.oneai.dal.repo.SkillRepository;
+import com.oneai.dal.repo.SkillVersionRepository;
 import com.oneai.dal.repo.UsageRecordRepository;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -31,14 +34,19 @@ import org.springframework.transaction.annotation.Transactional;
 public class SkillService {
 
     private final SkillRepository skillRepository;
+    private final SkillVersionRepository skillVersionRepository;
     private final UsageRecordRepository usageRepository;
+    private final ToolQuotaService quotaService;
     private final ChatModel chatModel;
     private final ObjectMapper objectMapper;
 
-    public SkillService(SkillRepository skillRepository, UsageRecordRepository usageRepository,
+    public SkillService(SkillRepository skillRepository, SkillVersionRepository skillVersionRepository,
+                        UsageRecordRepository usageRepository, ToolQuotaService quotaService,
                         ChatModel chatModel, ObjectMapper objectMapper) {
         this.skillRepository = skillRepository;
+        this.skillVersionRepository = skillVersionRepository;
         this.usageRepository = usageRepository;
+        this.quotaService = quotaService;
         this.chatModel = chatModel;
         this.objectMapper = objectMapper;
     }
@@ -105,15 +113,61 @@ public class SkillService {
         skillRepository.delete(require(tenantId, skillId));
     }
 
+    /** 发布：冻结当前提示词与参数为下一个版本，执行时优先使用已发布版本。 */
+    @Transactional
+    public SkillVersionView publish(String tenantId, String userId, String skillId, String changelog) {
+        SkillEntity skill = require(tenantId, skillId);
+        int nextVersion = skillVersionRepository
+                .findFirstByTenantIdAndSkillIdOrderByVersionDesc(tenantId, skillId)
+                .map(version -> version.getVersion() + 1)
+                .orElse(1);
+
+        SkillVersionEntity version = new SkillVersionEntity();
+        version.setId(UUID.randomUUID().toString());
+        version.setTenantId(tenantId);
+        version.setSkillId(skillId);
+        version.setVersion(nextVersion);
+        version.setPrompt(skill.getPrompt());
+        version.setParams(skill.getParams());
+        version.setChangelog(changelog == null || changelog.isBlank() ? null : changelog.strip());
+        version.setPublishedBy(userId);
+        version.setPublishedAt(Instant.now());
+        skillVersionRepository.save(version);
+
+        skill.setPublishedVersion(nextVersion);
+        skill.setUpdatedAt(Instant.now());
+        skillRepository.save(skill);
+        return toVersionView(version);
+    }
+
+    @Transactional(readOnly = true)
+    public List<SkillVersionView> versions(String tenantId, String skillId) {
+        require(tenantId, skillId);
+        return skillVersionRepository.findByTenantIdAndSkillIdOrderByVersionDesc(tenantId, skillId)
+                .stream().map(this::toVersionView).toList();
+    }
+
+    /** 执行时使用最近发布的快照；从未发布则回退到当前草稿。 */
+    private String effectivePrompt(String tenantId, SkillEntity skill) {
+        if (skill.getPublishedVersion() <= 0) {
+            return skill.getPrompt();
+        }
+        return skillVersionRepository
+                .findByTenantIdAndSkillIdAndVersion(tenantId, skill.getId(), skill.getPublishedVersion())
+                .map(SkillVersionEntity::getPrompt)
+                .orElse(skill.getPrompt());
+    }
+
     /** 试运行：按技能提示词执行一次，结果直接回显，并计入用量。 */
     public RunSkillResponse run(String tenantId, String userId, String skillId, String input) {
         SkillEntity skill = require(tenantId, skillId);
         if (!skill.isEnabled()) {
             throw ApiException.validation("该技能已停用");
         }
+        quotaService.enforce(tenantId, "SKILL", skill.getName());
         String userInput = input == null || input.isBlank() ? "请说明你能做什么" : input;
         List<ModelMessage> messages = new ArrayList<>();
-        messages.add(ModelMessage.system(skill.getPrompt()));
+        messages.add(ModelMessage.system(effectivePrompt(tenantId, skill)));
         messages.add(ModelMessage.user(userInput));
 
         StringBuilder output = new StringBuilder();
@@ -200,7 +254,14 @@ public class SkillService {
     private SkillView toView(SkillEntity entity) {
         return new SkillView(entity.getId(), entity.getName(), entity.getDescription(), entity.getCategory(),
                 entity.getPrompt(), readParams(entity.getParams()), entity.isEnabled(), entity.isBuiltin(),
-                entity.getUsageCount(), entity.getCreatedAt(), entity.getUpdatedAt());
+                entity.getUsageCount(), entity.getPublishedVersion(), entity.getCreatedAt(),
+                entity.getUpdatedAt());
+    }
+
+    private SkillVersionView toVersionView(SkillVersionEntity entity) {
+        return new SkillVersionView(entity.getId(), entity.getSkillId(), entity.getVersion(),
+                entity.getPrompt(), readParams(entity.getParams()), entity.getChangelog(),
+                entity.getPublishedBy(), entity.getPublishedAt());
     }
 
     private List<SkillParam> readParams(String json) {
