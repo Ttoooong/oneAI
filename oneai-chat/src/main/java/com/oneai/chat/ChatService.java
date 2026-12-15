@@ -45,15 +45,17 @@ public class ChatService {
     private final ChatSessionRepository sessionRepository;
     private final ChatMessageRepository messageRepository;
     private final UsageRecordRepository usageRepository;
+    private final ChatLogService chatLogService;
 
     public ChatService(ChatModel chatModel, RetrievalService retrievalService,
                        ChatSessionRepository sessionRepository, ChatMessageRepository messageRepository,
-                       UsageRecordRepository usageRepository) {
+                       UsageRecordRepository usageRepository, ChatLogService chatLogService) {
         this.chatModel = chatModel;
         this.retrievalService = retrievalService;
         this.sessionRepository = sessionRepository;
         this.messageRepository = messageRepository;
         this.usageRepository = usageRepository;
+        this.chatLogService = chatLogService;
     }
 
     @Transactional
@@ -123,7 +125,8 @@ public class ChatService {
         sessionRepository.save(session);
 
         int promptTokens = messages.stream().mapToInt(m -> TokenCounter.estimate(m.content())).sum();
-        return new ChatPreparation(citations, messages, session.getId(), userMessage.getId(), promptTokens);
+        return new ChatPreparation(citations, messages, session.getId(), userMessage.getId(), promptTokens,
+                request.message());
     }
 
     /**
@@ -155,10 +158,14 @@ public class ChatService {
         usage.setUserId(userId);
         usage.setKind("CHAT");
         usage.setModel(chatModel.name());
+        int completionTokens = TokenCounter.estimate(content);
         usage.setPromptTokens(preparation.promptTokens());
-        usage.setCompletionTokens(TokenCounter.estimate(content));
+        usage.setCompletionTokens(completionTokens);
         usage.setCreatedAt(Instant.now());
         usageRepository.save(usage);
+
+        chatLogService.record(tenantId, null, preparation.sessionId(), null, "KB", userId,
+                preparation.question(), content, preparation.promptTokens(), completionTokens);
 
         return content;
     }

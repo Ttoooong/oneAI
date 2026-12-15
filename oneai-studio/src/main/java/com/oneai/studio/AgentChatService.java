@@ -10,6 +10,7 @@ import com.oneai.contract.studio.StudioDtos.AgentChatMessage;
 import com.oneai.contract.studio.StudioDtos.AgentChatRequest;
 import com.oneai.contract.studio.StudioDtos.McpToolView;
 import com.oneai.contract.studio.StudioDtos.SkillParam;
+import com.oneai.chat.ChatLogService;
 import com.oneai.dal.entity.AppEntity;
 import com.oneai.dal.entity.McpServerEntity;
 import com.oneai.dal.entity.SkillEntity;
@@ -50,12 +51,14 @@ public class AgentChatService {
     private final McpService mcpService;
     private final ChatModel chatModel;
     private final UsageRecordRepository usageRepository;
+    private final ChatLogService chatLogService;
     private final ObjectMapper objectMapper;
 
     public AgentChatService(AppService appService, RetrievalService retrieval,
                             SkillRepository skillRepository, McpServerRepository mcpServerRepository,
                             McpService mcpService, ChatModel chatModel,
-                            UsageRecordRepository usageRepository, ObjectMapper objectMapper) {
+                            UsageRecordRepository usageRepository, ChatLogService chatLogService,
+                            ObjectMapper objectMapper) {
         this.appService = appService;
         this.retrieval = retrieval;
         this.skillRepository = skillRepository;
@@ -63,10 +66,16 @@ public class AgentChatService {
         this.mcpService = mcpService;
         this.chatModel = chatModel;
         this.usageRepository = usageRepository;
+        this.chatLogService = chatLogService;
         this.objectMapper = objectMapper;
     }
 
-    public record Preparation(List<Citation> citations, List<ModelMessage> messages, int promptTokens) {
+    public record Preparation(List<Citation> citations, List<ModelMessage> messages, int promptTokens,
+                              String appId, String question) {
+    }
+
+    /** 流式回答结果：正文与对话日志 ID，后者用于前端提交点赞/点踩。 */
+    public record Answer(String content, String logId) {
     }
 
     @Transactional(readOnly = true)
@@ -149,11 +158,12 @@ public class AgentChatService {
         messages.add(ModelMessage.user(request.message()));
 
         int promptTokens = messages.stream().mapToInt(message -> TokenCounter.estimate(message.content())).sum();
-        return new Preparation(citations, messages, promptTokens);
+        return new Preparation(citations, messages, promptTokens, app.getId(), request.message());
     }
 
     /** 与对话主链路一致：流式生成期间不持有事务。 */
-    public String streamAnswer(String tenantId, String userId, Preparation preparation, Consumer<String> onDelta) {
+    public Answer streamAnswer(String tenantId, String userId, Preparation preparation, String source,
+                               String shareId, Consumer<String> onDelta) {
         StringBuilder answer = new StringBuilder();
         chatModel.stream(preparation.messages(), delta -> {
             answer.append(delta);
@@ -161,6 +171,7 @@ public class AgentChatService {
         });
         String content = answer.toString();
 
+        int completionTokens = TokenCounter.estimate(content);
         UsageRecordEntity usage = new UsageRecordEntity();
         usage.setId(UUID.randomUUID().toString());
         usage.setTenantId(tenantId);
@@ -168,10 +179,13 @@ public class AgentChatService {
         usage.setKind("AGENT");
         usage.setModel(chatModel.name());
         usage.setPromptTokens(preparation.promptTokens());
-        usage.setCompletionTokens(TokenCounter.estimate(content));
+        usage.setCompletionTokens(completionTokens);
         usage.setCreatedAt(Instant.now());
         usageRepository.save(usage);
-        return content;
+
+        String logId = chatLogService.record(tenantId, preparation.appId(), null, shareId, source, userId,
+                preparation.question(), content, preparation.promptTokens(), completionTokens);
+        return new Answer(content, logId);
     }
 
     private String describeSkills(List<SkillEntity> skills) {

@@ -12,5 +12,6 @@ public record ChatPreparation(
         List<ModelMessage> messages,
         String sessionId,
         String userMessageId,
-        int promptTokens) {
+        int promptTokens,
+        String question) {
 }

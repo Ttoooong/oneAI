@@ -29,6 +29,27 @@ public final class ChatDtos {
                             String snippet, double score) {
     }
 
+    /** 对话日志：一次问答的完整记录，用于排障、评估与反馈闭环。 */
+    public record ChatLogView(
+            String id,
+            String appId,
+            String source,
+            String userId,
+            String question,
+            String answer,
+            int promptTokens,
+            int completionTokens,
+            int feedback,
+            String feedbackNote,
+            Instant createdAt) {
+    }
+
+    public record ChatLogStats(long total, long up, long down) {
+    }
+
+    public record FeedbackRequest(Integer value, @Size(max = 500) String note) {
+    }
+
     private ChatDtos() {
     }
 }

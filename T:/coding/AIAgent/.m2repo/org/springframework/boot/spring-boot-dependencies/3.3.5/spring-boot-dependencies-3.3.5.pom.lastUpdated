@@ -1,0 +1,4 @@
+#NOTE: This is a Maven Resolver internal implementation file, its format can be changed without prior notice.
+#Tue Dec 15 13:46:31 CST 2026
+@default-aliyun-public-https\://maven.aliyun.com/repository/public/.lastUpdated=1797313591399
+https\://maven.aliyun.com/repository/public/.error=Could not transfer artifact org.springframework.boot\:spring-boot-dependencies\:pom\:3.3.5 from/to aliyun-public (https\://maven.aliyun.com/repository/public)\: Connect to maven.aliyun.com\:443 [maven.aliyun.com/220.181.171.116, maven.aliyun.com/220.181.10.19, maven.aliyun.com/220.181.171.67, maven.aliyun.com/220.181.10.57, maven.aliyun.com/220.181.10.16, maven.aliyun.com/220.181.10.18, maven.aliyun.com/220.181.10.56, maven.aliyun.com/220.181.10.24] failed\: Connect timed out

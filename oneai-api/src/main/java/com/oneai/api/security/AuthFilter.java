@@ -42,6 +42,8 @@ public class AuthFilter extends OncePerRequestFilter {
         }
         String path = request.getRequestURI();
         return path.startsWith("/api/v1/auth/")
+                // 分享页与嵌入脚本凭 token 访问，不需要登录态
+                || path.startsWith("/api/v1/public/")
                 || path.equals("/health")
                 || path.startsWith("/actuator");
     }

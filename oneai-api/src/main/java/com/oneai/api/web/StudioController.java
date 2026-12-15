@@ -5,20 +5,25 @@ import com.oneai.common.api.ApiError;
 import com.oneai.common.api.ApiResult;
 import com.oneai.common.sse.Sse;
 import com.oneai.contract.studio.StudioDtos.AgentChatRequest;
+import com.oneai.contract.studio.StudioDtos.AppShareView;
 import com.oneai.contract.studio.StudioDtos.AppView;
+import com.oneai.contract.studio.StudioDtos.CreateAppShareRequest;
 import com.oneai.contract.studio.StudioDtos.CreateAppRequest;
 import com.oneai.contract.studio.StudioDtos.OverviewView;
 import com.oneai.contract.studio.StudioDtos.RunWorkflowRequest;
 import com.oneai.contract.studio.StudioDtos.UpdateAppRequest;
+import com.oneai.contract.studio.StudioDtos.UpdateAppShareRequest;
 import com.oneai.contract.studio.StudioDtos.WorkflowRunView;
 import com.oneai.studio.AgentChatService;
 import com.oneai.studio.AppService;
 import com.oneai.studio.OverviewService;
+import com.oneai.studio.ShareService;
 import com.oneai.studio.WorkflowEngine;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Executor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,15 +53,18 @@ public class StudioController {
     private final WorkflowEngine workflowEngine;
     private final AgentChatService agentChatService;
     private final OverviewService overviewService;
+    private final ShareService shareService;
     private final Executor chatStreamExecutor;
 
     public StudioController(AppService appService, WorkflowEngine workflowEngine,
                             AgentChatService agentChatService, OverviewService overviewService,
+                            ShareService shareService,
                             @Qualifier("chatStreamExecutor") Executor chatStreamExecutor) {
         this.appService = appService;
         this.workflowEngine = workflowEngine;
         this.agentChatService = agentChatService;
         this.overviewService = overviewService;
+        this.shareService = shareService;
         this.chatStreamExecutor = chatStreamExecutor;
     }
 
@@ -105,6 +113,40 @@ public class StudioController {
                 workflowEngine.run(AuthContext.tenantId(), appId, input));
     }
 
+    @GetMapping("/apps/{appId}/shares")
+    public ApiResult<List<AppShareView>> shares(@PathVariable String appId,
+                                                HttpServletRequest servletRequest) {
+        AuthContext.requireAdmin();
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                shareService.list(AuthContext.tenantId(), appId));
+    }
+
+    @PostMapping("/apps/{appId}/shares")
+    public ApiResult<AppShareView> createShare(@PathVariable String appId,
+                                               @Valid @RequestBody(required = false) CreateAppShareRequest request,
+                                               HttpServletRequest servletRequest) {
+        AuthContext.requireAdmin();
+        return ApiResult.ok(RequestIds.of(servletRequest), shareService.create(AuthContext.tenantId(),
+                AuthContext.userId(), appId, request));
+    }
+
+    @PutMapping("/apps/{appId}/shares/{shareId}")
+    public ApiResult<AppShareView> updateShare(@PathVariable String appId, @PathVariable String shareId,
+                                               @Valid @RequestBody UpdateAppShareRequest request,
+                                               HttpServletRequest servletRequest) {
+        AuthContext.requireAdmin();
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                shareService.update(AuthContext.tenantId(), appId, shareId, request));
+    }
+
+    @DeleteMapping("/apps/{appId}/shares/{shareId}")
+    public ApiResult<Void> deleteShare(@PathVariable String appId, @PathVariable String shareId,
+                                       HttpServletRequest servletRequest) {
+        AuthContext.requireAdmin();
+        shareService.delete(AuthContext.tenantId(), appId, shareId);
+        return ApiResult.ok(RequestIds.of(servletRequest), null);
+    }
+
     @GetMapping("/apps/{appId}/runs")
     public ApiResult<List<WorkflowRunView>> runs(@PathVariable String appId,
                                                  HttpServletRequest servletRequest) {
@@ -125,7 +167,8 @@ public class StudioController {
             try {
                 emitter.send(SseEmitter.event().name(Sse.EVENT_CITATIONS)
                         .data(preparation.citations(), MediaType.APPLICATION_JSON));
-                agentChatService.streamAnswer(tenantId, userId, preparation, delta -> {
+                AgentChatService.Answer answer = agentChatService.streamAnswer(tenantId, userId,
+                        preparation, "CONSOLE", null, delta -> {
                     try {
                         emitter.send(SseEmitter.event().name(Sse.EVENT_DELTA)
                                 .data(delta, MediaType.TEXT_PLAIN));
@@ -134,7 +177,7 @@ public class StudioController {
                     }
                 });
                 emitter.send(SseEmitter.event().name(Sse.EVENT_DONE)
-                        .data("{}", MediaType.APPLICATION_JSON));
+                        .data(Map.of("logId", answer.logId()), MediaType.APPLICATION_JSON));
                 emitter.complete();
             } catch (Exception ex) {
                 log.warn("agent stream failed", ex);

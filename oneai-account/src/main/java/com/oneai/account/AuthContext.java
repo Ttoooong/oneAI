@@ -34,6 +34,16 @@ public final class AuthContext {
         return current().userId();
     }
 
+    /** 仅租户所有者与管理员可以执行的操作。 */
+    public static AuthenticatedUser requireAdmin() {
+        AuthenticatedUser user = current();
+        String role = user.role() == null ? "" : user.role().toUpperCase();
+        if (!role.equals("OWNER") && !role.equals("ADMIN")) {
+            throw ApiException.forbidden("需要管理员权限");
+        }
+        return user;
+    }
+
     public static void clear() {
         CURRENT.remove();
     }

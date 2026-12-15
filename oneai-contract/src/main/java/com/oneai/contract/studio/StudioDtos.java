@@ -51,6 +51,48 @@ public final class StudioDtos {
             Map<String, Object> config) {
     }
 
+    /** 分享管理视图。密码只在服务端保存摘要，不会回传。 */
+    public record AppShareView(
+            String id,
+            String appId,
+            String name,
+            String token,
+            boolean enabled,
+            boolean requirePassword,
+            Instant expiresAt,
+            long accessCount,
+            Instant lastAccessAt,
+            Instant createdAt) {
+    }
+
+    public record CreateAppShareRequest(
+            @Size(max = 128) String name,
+            @Size(max = 64) String password,
+            Instant expiresAt) {
+    }
+
+    public record UpdateAppShareRequest(
+            @Size(max = 128) String name,
+            String password,
+            Boolean enabled,
+            Instant expiresAt) {
+    }
+
+    /** 公开分享页的应用信息，不包含任何内部配置与租户标识。 */
+    public record PublicShareView(
+            String appName,
+            String appType,
+            String icon,
+            String description,
+            String openingMessage,
+            boolean requirePassword) {
+    }
+
+    public record PublicChatRequest(
+            @NotBlank @Size(max = 20000) String message,
+            List<AgentChatMessage> history) {
+    }
+
     public record WorkflowNode(
             String id,
             String type,
