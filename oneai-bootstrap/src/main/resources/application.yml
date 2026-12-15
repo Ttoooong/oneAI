@@ -37,7 +37,7 @@ oneai:
     jwt-secret: ${ONEAI_JWT_SECRET:dev-only-secret-change-in-production-32bytes}
     jwt-ttl-hours: ${ONEAI_JWT_TTL_HOURS:72}
   web:
-    base-url: ${ONEAI_WEB_BASE_URL:http://localhost:3000}
+    base-url: ${ONEAI_WEB_BASE_URL:http://localhost:5173}
   quota:
     monthly-tokens: ${ONEAI_QUOTA_MONTHLY_TOKENS:2000000}
     monthly-requests: ${ONEAI_QUOTA_MONTHLY_REQUESTS:50000}
@@ -46,7 +46,7 @@ oneai:
     github:
       client-id: ${ONEAI_GITHUB_CLIENT_ID:}
       client-secret: ${ONEAI_GITHUB_CLIENT_SECRET:}
-      redirect-uri: ${ONEAI_GITHUB_REDIRECT_URI:http://localhost:3000/oauth/callback}
+      redirect-uri: ${ONEAI_GITHUB_REDIRECT_URI:http://localhost:5173/oauth/callback}
   ai:
     provider: ${ONEAI_AI_PROVIDER:minimax}
     fake:
