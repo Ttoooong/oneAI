@@ -296,6 +296,25 @@ export interface McpServer {
   lastError: string | null
   tools: McpTool[]
   headers: Record<string, string>
+  lastCheckedAt: string | null
+  consecutiveFailures: number
+  createdAt: string
+}
+
+export interface AggregateMcpTool {
+  serverId: string
+  serverName: string
+  name: string
+  description: string
+  inputSchema: Record<string, any>
+}
+
+export interface QuotaPolicy {
+  id: string
+  scope: string
+  target: string
+  limitPerMinute: number
+  enabled: boolean
   createdAt: string
 }
 
@@ -316,8 +335,20 @@ export interface Skill {
   enabled: boolean
   builtin: boolean
   usageCount: number
+  publishedVersion: number
   createdAt: string
   updatedAt: string
+}
+
+export interface SkillVersion {
+  id: string
+  skillId: string
+  version: number
+  prompt: string
+  params: SkillParam[]
+  changelog: string | null
+  publishedBy: string | null
+  publishedAt: string
 }
 
 export interface StudioOverview {

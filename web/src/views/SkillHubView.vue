@@ -38,6 +38,8 @@
           <span class="title space">{{ skill.name }}</span>
           <span v-if="skill.builtin" class="tag tag-skill">内置</span>
           <span class="tag">{{ skill.category }}</span>
+          <span v-if="skill.publishedVersion" class="tag tag-ready">已发布 v{{ skill.publishedVersion }}</span>
+          <span v-else class="tag">未发布</span>
         </div>
         <div class="desc">{{ skill.description || '未填写描述' }}</div>
         <div class="row row-wrap mt-16">
@@ -46,6 +48,7 @@
         </div>
         <div class="row row-wrap mt-16">
           <button class="btn btn-sm btn-primary" @click="openRun(skill)">试运行</button>
+          <button class="btn btn-sm" @click="publish(skill)">发布</button>
           <button class="btn btn-sm" @click="startEdit(skill)">编辑</button>
           <button class="btn btn-sm" @click="toggleSkill(skill)">{{ skill.enabled ? '停用' : '启用' }}</button>
           <button v-if="!skill.builtin" class="btn btn-sm btn-danger" @click="remove(skill)">删除</button>
@@ -156,6 +159,22 @@ async function toggleSkill(skill: Skill) {
   try {
     const updated = await studioApi.updateSkill(skill.id, { enabled: !skill.enabled })
     skills.value = skills.value.map((item) => (item.id === updated.id ? updated : item))
+  } catch (err) {
+    error.value = (err as Error).message
+  }
+}
+
+async function publish(skill: Skill) {
+  const changelog = window.prompt(`发布技能「${skill.name}」，可填写本次变更说明`, '')
+  if (changelog === null) {
+    return
+  }
+  error.value = ''
+  try {
+    const version = await studioApi.publishSkill(skill.id, changelog.trim() || undefined)
+    skills.value = skills.value.map((item) =>
+      item.id === skill.id ? { ...item, publishedVersion: version.version } : item
+    )
   } catch (err) {
     error.value = (err as Error).message
   }
