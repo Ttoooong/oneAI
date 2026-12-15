@@ -53,4 +53,18 @@ class ArchitectureTest {
             noClasses().that().resideInAPackage("com.oneai.studio..")
                     .should().dependOnClassesThat()
                     .resideInAnyPackage("com.oneai.api..", "com.oneai.account..");
+
+    @ArchTest
+    static final ArchRule graph_不得依赖上层模块 =
+            noClasses().that().resideInAPackage("com.oneai.graph..")
+                    .should().dependOnClassesThat()
+                    .resideInAnyPackage("com.oneai.api..", "com.oneai.studio..", "com.oneai.chat..",
+                            "com.oneai.account..", "com.oneai.kb..", "com.oneai.gateway..");
+
+    @ArchTest
+    static final ArchRule gateway_不得依赖上层模块 =
+            noClasses().that().resideInAPackage("com.oneai.gateway..")
+                    .should().dependOnClassesThat()
+                    .resideInAnyPackage("com.oneai.api..", "com.oneai.studio..", "com.oneai.chat..",
+                            "com.oneai.account..", "com.oneai.kb..", "com.oneai.graph..");
 }

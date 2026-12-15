@@ -64,6 +64,14 @@ oneai:
     chunk:
       max-chars: ${ONEAI_CHUNK_MAX_CHARS:600}
       overlap-chars: ${ONEAI_CHUNK_OVERLAP:80}
+  graph:
+    # jdbc（默认，零依赖） | memory | neo4j
+    store: ${ONEAI_GRAPH_STORE:jdbc}
+    neo4j:
+      url: ${ONEAI_NEO4J_URL:http://localhost:7474}
+      database: ${ONEAI_NEO4J_DATABASE:neo4j}
+      username: ${ONEAI_NEO4J_USERNAME:neo4j}
+      password: ${ONEAI_NEO4J_PASSWORD:}
 
 management:
   endpoints:

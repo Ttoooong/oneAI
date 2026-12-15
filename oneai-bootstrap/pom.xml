@@ -46,6 +46,10 @@
     </dependency>
     <dependency>
       <groupId>com.oneai</groupId>
+      <artifactId>oneai-graph</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.oneai</groupId>
       <artifactId>oneai-common</artifactId>
     </dependency>
 
