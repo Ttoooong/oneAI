@@ -1,6 +1,7 @@
 package com.oneai.api.web;
 
 import com.oneai.account.AuthContext;
+import com.oneai.account.QuotaService;
 import com.oneai.common.api.ApiError;
 import com.oneai.common.api.ApiResult;
 import com.oneai.common.sse.Sse;
@@ -65,12 +66,13 @@ public class StudioController {
     private final ShareService shareService;
     private final WorkflowVersionService versionService;
     private final WorkflowTriggerService triggerService;
+    private final QuotaService quotaService;
     private final Executor chatStreamExecutor;
 
     public StudioController(AppService appService, WorkflowEngine workflowEngine,
                             AgentChatService agentChatService, OverviewService overviewService,
                             ShareService shareService, WorkflowVersionService versionService,
-                            WorkflowTriggerService triggerService,
+                            WorkflowTriggerService triggerService, QuotaService quotaService,
                             @Qualifier("chatStreamExecutor") Executor chatStreamExecutor) {
         this.appService = appService;
         this.workflowEngine = workflowEngine;
@@ -79,6 +81,7 @@ public class StudioController {
         this.shareService = shareService;
         this.versionService = versionService;
         this.triggerService = triggerService;
+        this.quotaService = quotaService;
         this.chatStreamExecutor = chatStreamExecutor;
     }
 
@@ -258,6 +261,7 @@ public class StudioController {
                                   @Valid @RequestBody AgentChatRequest request) {
         String tenantId = AuthContext.tenantId();
         String userId = AuthContext.userId() == null ? "service" : AuthContext.userId();
+        quotaService.checkAndAcquire(tenantId);
 
         SseEmitter emitter = new SseEmitter(0L);
         AgentChatService.Preparation preparation = agentChatService.prepare(tenantId, appId, request);

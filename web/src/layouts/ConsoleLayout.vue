@@ -10,11 +10,11 @@
       </div>
 
       <nav class="nav">
-        <div v-for="group in groups" :key="group.title" class="nav-group">
-          <div class="nav-title">{{ group.title }}</div>
+        <div v-for="group in groups" :key="group.titleKey" class="nav-group">
+          <div class="nav-title">{{ ui.t(group.titleKey) }}</div>
           <RouterLink v-for="item in group.items" :key="item.to" :to="item.to" class="nav-item">
             <span class="nav-icon">{{ item.icon }}</span>
-            <span class="nav-label">{{ item.label }}</span>
+            <span class="nav-label">{{ ui.t(item.labelKey) }}</span>
             <span v-if="item.badge" class="nav-badge">{{ item.badge }}</span>
           </RouterLink>
         </div>
@@ -59,6 +59,12 @@
           <span class="crumb-current">{{ pageTitle }}</span>
         </div>
         <span class="space" />
+        <button class="pref-btn" type="button" :title="ui.t('language')" @click="ui.toggleLocale()">
+          {{ ui.locale === 'zh' ? '中 / EN' : 'EN / 中' }}
+        </button>
+        <button class="pref-btn" type="button" :title="ui.t('theme')" @click="ui.toggleTheme()">
+          {{ ui.theme === 'dark' ? '☀' : '☾' }}
+        </button>
         <span class="env"><i class="env-dot" />本地环境</span>
         <span class="avatar avatar-sm">{{ initial }}</span>
       </header>
@@ -76,45 +82,47 @@
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { useUiStore } from '@/stores/ui'
 
 const auth = useAuthStore()
+const ui = useUiStore()
 const route = useRoute()
 const router = useRouter()
 const workspaceOpen = ref(false)
 
 interface NavItem {
   to: string
-  label: string
+  labelKey: string
   icon: string
   badge?: string
 }
 
-const groups: { title: string; items: NavItem[] }[] = [
+const groups: { titleKey: string; items: NavItem[] }[] = [
   {
-    title: '平台',
+    titleKey: 'platform',
     items: [
-      { to: '/dashboard', label: '工作台', icon: '台' },
-      { to: '/apps', label: '对话应用', icon: '应' },
-      { to: '/workflows', label: '工作流平台', icon: '流' },
-      { to: '/agents', label: 'Agent 平台', icon: 'A' },
-      { to: '/mcp', label: 'MCP Hub', icon: 'M' },
-      { to: '/skills', label: 'Skills Hub', icon: 'S' },
-      { to: '/plugins', label: '插件中心', icon: '插' }
+      { to: '/dashboard', labelKey: 'dashboard', icon: '台' },
+      { to: '/apps', labelKey: 'apps', icon: '应' },
+      { to: '/workflows', labelKey: 'workflows', icon: '流' },
+      { to: '/agents', labelKey: 'agents', icon: 'A' },
+      { to: '/mcp', labelKey: 'mcp', icon: 'M' },
+      { to: '/skills', labelKey: 'skills', icon: 'S' },
+      { to: '/plugins', labelKey: 'plugins', icon: '插' }
     ]
   },
   {
-    title: '资源',
+    titleKey: 'resources',
     items: [
-      { to: '/knowledge-bases', label: '知识库', icon: '知' },
-      { to: '/chat', label: '对话', icon: '对' },
-      { to: '/logs', label: '对话日志', icon: '志' }
+      { to: '/knowledge-bases', labelKey: 'kb', icon: '知' },
+      { to: '/chat', labelKey: 'chat', icon: '对' },
+      { to: '/logs', labelKey: 'logs', icon: '志' }
     ]
   },
   {
-    title: '开发者',
+    titleKey: 'developers',
     items: [
-      { to: '/api-keys', label: 'API Key 与用量', icon: 'K' },
-      { to: '/team', label: '团队与权限', icon: '队' }
+      { to: '/api-keys', labelKey: 'apiKeys', icon: 'K' },
+      { to: '/team', labelKey: 'team', icon: '队' }
     ]
   }
 ]
@@ -123,6 +131,7 @@ const pageTitle = computed(() => String(route.meta.title || '工作台'))
 const initial = computed(() => (auth.displayName || 'U').slice(0, 1).toUpperCase())
 
 onMounted(async () => {
+  ui.apply()
   await auth.restore()
   if (!auth.authenticated) {
     router.replace({ name: 'login' })
@@ -510,6 +519,21 @@ function logout() {
   background: #22c55e;
 }
 
+.pref-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.pref-btn:hover {
+  color: var(--text);
+  border-color: #c9d1da;
+}
+
 .main {
   min-width: 0;
   padding: 24px 28px 56px;
@@ -528,6 +552,10 @@ function logout() {
 @media (max-width: 960px) {
   .console {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .main {
+    padding: 16px 14px 40px;
   }
 
   .sidebar {

@@ -1,6 +1,7 @@
 package com.oneai.api.web;
 
 import com.oneai.account.AuthContext;
+import com.oneai.account.QuotaService;
 import com.oneai.common.api.ApiError;
 import com.oneai.common.api.ApiResult;
 import com.oneai.contract.chat.ChatDtos.ChatRequest;
@@ -36,11 +37,13 @@ public class ChatController {
     private static final Logger log = LoggerFactory.getLogger(ChatController.class);
 
     private final ChatService chatService;
+    private final QuotaService quotaService;
     private final Executor chatStreamExecutor;
 
-    public ChatController(ChatService chatService,
+    public ChatController(ChatService chatService, QuotaService quotaService,
                           @Qualifier("chatStreamExecutor") Executor chatStreamExecutor) {
         this.chatService = chatService;
+        this.quotaService = quotaService;
         this.chatStreamExecutor = chatStreamExecutor;
     }
 
@@ -73,6 +76,7 @@ public class ChatController {
         String tenantId = AuthContext.tenantId();
         // API Key 调用没有具体用户，用固定标识隔离服务账号的会话。
         String userId = AuthContext.userId() == null ? "service" : AuthContext.userId();
+        quotaService.checkAndAcquire(tenantId);
 
         SseEmitter emitter = new SseEmitter(0L);
         ChatPreparation preparation = chatService.prepare(tenantId, userId, request);

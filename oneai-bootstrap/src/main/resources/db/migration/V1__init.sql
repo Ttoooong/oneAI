@@ -290,8 +290,18 @@ create table oneai_tenant_invite (
     primary key (id)
 );
 
-create table oneai_tenant_member (
+create table oneai_tenant_quota (
+    monthly_requests bigint not null,
+    monthly_tokens bigint not null,
+    rate_limit_per_minute integer not null,
     created_at datetime(6) not null,
+    updated_at datetime(6),
+    plan varchar(16) not null,
+    tenant_id varchar(36) not null,
+    primary key (tenant_id)
+);
+
+create table oneai_tenant_member (    created_at datetime(6) not null,
     role varchar(16) not null,
     id varchar(36) not null,
     tenant_id varchar(36) not null,

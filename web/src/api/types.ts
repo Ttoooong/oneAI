@@ -384,6 +384,34 @@ export interface InvokePluginResult {
   durationMs: number
 }
 
+/** 套餐配额用量。 */
+export interface QuotaView {
+  plan: string
+  monthlyTokens: number
+  monthlyRequests: number
+  rateLimitPerMinute: number
+  usedTokens: number
+  usedRequests: number
+  tokenUsageRatio: number
+  requestUsageRatio: number
+  periodStart: string
+}
+
+export interface ModelUsage {
+  model: string
+  requests: number
+  tokens: number
+}
+
+export interface MetricsOverview {
+  requestsToday: number
+  tokensToday: number
+  requestsThisMonth: number
+  tokensThisMonth: number
+  topModels: ModelUsage[]
+  quota: QuotaView
+}
+
 export interface McpTool {
   name: string
   description: string

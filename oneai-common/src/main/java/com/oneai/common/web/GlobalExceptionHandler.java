@@ -13,6 +13,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
@@ -33,6 +34,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResult<Void>> handleApi(ApiException ex, HttpServletRequest request) {
         ApiError error = new ApiError(ex.type().name(), Redactor.redact(ex.getMessage()), ex.details());
         return ResponseEntity.status(ex.type().httpStatus())
+                .contentType(MediaType.APPLICATION_JSON)
                 .body(ApiResult.fail(requestId(request), error));
     }
 
@@ -75,6 +77,7 @@ public class GlobalExceptionHandler {
                                                           HttpServletRequest request) {
         ApiError error = new ApiError(ErrorType.CONFLICT.name(), "数据冲突，请检查唯一性字段", List.of());
         return ResponseEntity.status(ErrorType.CONFLICT.httpStatus())
+                .contentType(MediaType.APPLICATION_JSON)
                 .body(ApiResult.fail(requestId(request), error));
     }
 
@@ -84,6 +87,7 @@ public class GlobalExceptionHandler {
                                                             HttpServletRequest request) {
         ApiError error = new ApiError(ErrorType.NOT_FOUND.name(), "接口不存在", List.of());
         return ResponseEntity.status(ErrorType.NOT_FOUND.httpStatus())
+                .contentType(MediaType.APPLICATION_JSON)
                 .body(ApiResult.fail(requestId(request), error));
     }
 
@@ -93,6 +97,7 @@ public class GlobalExceptionHandler {
         log.error("unexpected error", ex);
         ApiError error = new ApiError(ErrorType.INTERNAL.name(), Redactor.redact(message), List.of());
         return ResponseEntity.status(ErrorType.INTERNAL.httpStatus())
+                .contentType(MediaType.APPLICATION_JSON)
                 .body(ApiResult.fail(requestId(request), error));
     }
 
@@ -100,6 +105,7 @@ public class GlobalExceptionHandler {
                                                                       List<FieldIssue> details) {
         ApiError error = new ApiError(ErrorType.VALIDATION.name(), "请求参数校验未通过", details);
         return ResponseEntity.status(ErrorType.VALIDATION.httpStatus())
+                .contentType(MediaType.APPLICATION_JSON)
                 .body(ApiResult.fail(requestId, error));
     }
 

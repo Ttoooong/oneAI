@@ -36,6 +36,51 @@
       </div>
     </div>
 
+    <section v-if="quota" class="card card-pad quota-panel">
+      <div class="row row-wrap">
+        <h2 class="section-title no-margin">套餐与配额</h2>
+        <span class="tag tag-flow">{{ quota.plan }}</span>
+        <span class="space" />
+        <template v-if="canManage">
+          <select v-model="planDraft" class="select" style="max-width: 120px">
+            <option value="FREE">FREE</option>
+            <option value="PRO">PRO</option>
+            <option value="TEAM">TEAM</option>
+          </select>
+          <button class="btn btn-sm" :disabled="savingQuota" @click="saveQuota">
+            {{ savingQuota ? '保存中…' : '更新套餐' }}
+          </button>
+        </template>
+      </div>
+      <div class="quota-grid">
+        <div>
+          <div class="row quota-label">
+            <span>本月 Token</span>
+            <span class="muted">{{ quota.usedTokens }} / {{ quota.monthlyTokens }}</span>
+          </div>
+          <div class="bar"><i :style="{ width: percent(quota.tokenUsageRatio) }" /></div>
+        </div>
+        <div>
+          <div class="row quota-label">
+            <span>本月请求</span>
+            <span class="muted">{{ quota.usedRequests }} / {{ quota.monthlyRequests }}</span>
+          </div>
+          <div class="bar"><i :style="{ width: percent(quota.requestUsageRatio) }" /></div>
+        </div>
+        <div class="quota-meta muted">
+          <div>今日请求 {{ metrics?.requestsToday ?? 0 }} 次</div>
+          <div>今日 Token {{ metrics?.tokensToday ?? 0 }}</div>
+          <div>速率上限 {{ quota.rateLimitPerMinute }} 次/分钟</div>
+        </div>
+      </div>
+      <div v-if="metrics?.topModels.length" class="muted top-models">
+        今日模型：
+        <span v-for="item in metrics.topModels" :key="item.model" class="tag">
+          {{ item.model }} · {{ item.requests }} 次
+        </span>
+      </div>
+    </section>
+
     <h2 class="section-title">平台入口</h2>
     <div class="platform-grid">
       <RouterLink v-for="item in platforms" :key="item.to" :to="item.to" class="card link-card">
@@ -70,16 +115,22 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
+import { get, put } from '@/api/client'
 import { studioApi } from '@/api/studio'
-import type { StudioApp, StudioOverview } from '@/api/types'
+import type { MetricsOverview, QuotaView, StudioApp, StudioOverview } from '@/api/types'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
 const overview = ref<StudioOverview | null>(null)
+const quota = ref<QuotaView | null>(null)
+const metrics = ref<MetricsOverview | null>(null)
+const planDraft = ref('FREE')
+const savingQuota = ref(false)
 const loading = ref(false)
 const error = ref('')
+const canManage = computed(() => auth.role === 'OWNER' || auth.role === 'ADMIN')
 
 const platforms = [
   { to: '/knowledge-bases', label: '知识库平台', desc: '文档入库、分块索引、检索测试' },
@@ -99,6 +150,36 @@ async function load() {
   } finally {
     loading.value = false
   }
+  try {
+    const [quotaView, metricsView] = await Promise.all([
+      get<QuotaView>('/tenant/quota'),
+      get<MetricsOverview>('/metrics/overview')
+    ])
+    quota.value = quotaView
+    metrics.value = metricsView
+    planDraft.value = quotaView.plan
+  } catch {
+    // 指标接口失败不影响工作台主数据展示
+  }
+}
+
+async function saveQuota() {
+  savingQuota.value = true
+  error.value = ''
+  try {
+    quota.value = await put<QuotaView>('/tenant/quota', { plan: planDraft.value })
+    if (metrics.value) {
+      metrics.value.quota = quota.value
+    }
+  } catch (err) {
+    error.value = (err as Error).message
+  } finally {
+    savingQuota.value = false
+  }
+}
+
+function percent(ratio: number) {
+  return `${Math.round(Math.min(1, Math.max(0, ratio)) * 100)}%`
 }
 
 function typeLabel(type: string) {
@@ -126,3 +207,63 @@ function formatTime(value: string) {
 
 onMounted(load)
 </script>
+
+<style scoped>
+.quota-panel {
+  margin: 18px 0 8px;
+}
+
+.no-margin {
+  margin: 0;
+}
+
+.quota-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) 220px;
+  gap: 18px;
+  margin-top: 14px;
+  align-items: center;
+}
+
+.quota-label {
+  font-size: 12.5px;
+  margin-bottom: 6px;
+}
+
+.bar {
+  height: 8px;
+  border-radius: 999px;
+  background: #eef2f8;
+  overflow: hidden;
+}
+
+[data-theme='dark'] .bar {
+  background: #1b273c;
+}
+
+.bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2563eb, #7c3aed);
+  transition: width 0.3s;
+}
+
+.quota-meta {
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.top-models {
+  margin-top: 12px;
+  font-size: 12.5px;
+}
+
+@media (max-width: 860px) {
+  .quota-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

@@ -505,5 +505,69 @@ td {
 
   .page-head {
     align-items: flex-start;
+    flex-direction: column;
   }
+
+  .page-actions {
+    flex-wrap: wrap;
+  }
+
+  .table-scroll {
+    overflow-x: auto;
+  }
+}
+
+/* 暗色主题：仅覆盖设计变量与少量硬编码的浅色底，保持布局不变。 */
+[data-theme='dark'] {
+  --bg: #0a1120;
+  --surface: #111a2c;
+  --border: #223049;
+  --text: #e2e8f4;
+  --text-muted: #8fa0bb;
+  --primary: #5b8cff;
+  --primary-hover: #7aa2ff;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 32px -16px rgba(0, 0, 0, 0.6);
+}
+
+[data-theme='dark'] .btn {
+  background: #16223a;
+  border-color: #263650;
+  color: var(--text);
+}
+
+[data-theme='dark'] .btn:hover:not(:disabled) {
+  background: #1c2b45;
+  border-color: #33456a;
+}
+
+[data-theme='dark'] .tag {
+  background: #1a2740;
+  border-color: #2a3a55;
+  color: #a9b8d0;
+}
+
+[data-theme='dark'] .alert-error {
+  background: #2a1720;
+  border-color: #5b2333;
+  color: #f3aab8;
+}
+
+[data-theme='dark'] .alert-success {
+  background: #12281f;
+  border-color: #1f4d38;
+  color: #9fe3bd;
+}
+
+[data-theme='dark'] .empty,
+[data-theme='dark'] .muted {
+  color: var(--text-muted);
+}
+
+[data-theme='dark'] .table th {
+  background: #0f1929;
+  color: #9aabc4;
+}
+
+[data-theme='dark'] tr:hover td {
+  background: #152136;
 }
