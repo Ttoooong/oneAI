@@ -1,8 +1,11 @@
 package com.oneai.api.web;
 
+import com.oneai.chat.ChatLogService;
 import com.oneai.common.api.ApiError;
 import com.oneai.common.api.ApiResult;
 import com.oneai.common.sse.Sse;
+import com.oneai.contract.chat.ChatDtos.ChatLogView;
+import com.oneai.contract.chat.ChatDtos.FeedbackRequest;
 import com.oneai.contract.studio.StudioDtos.AgentChatRequest;
 import com.oneai.contract.studio.StudioDtos.PublicChatRequest;
 import com.oneai.contract.studio.StudioDtos.PublicShareView;
@@ -45,14 +48,16 @@ public class PublicShareController {
     private final ShareService shareService;
     private final AgentChatService agentChatService;
     private final WorkflowEngine workflowEngine;
+    private final ChatLogService chatLogService;
     private final Executor chatStreamExecutor;
 
     public PublicShareController(ShareService shareService, AgentChatService agentChatService,
-                                 WorkflowEngine workflowEngine,
+                                 WorkflowEngine workflowEngine, ChatLogService chatLogService,
                                  @Qualifier("chatStreamExecutor") Executor chatStreamExecutor) {
         this.shareService = shareService;
         this.agentChatService = agentChatService;
         this.workflowEngine = workflowEngine;
+        this.chatLogService = chatLogService;
         this.chatStreamExecutor = chatStreamExecutor;
     }
 
@@ -130,6 +135,20 @@ public class PublicShareController {
         String input = request == null ? "" : request.input();
         return ApiResult.ok(RequestIds.of(servletRequest), workflowEngine.run(
                 resolved.share().getTenantId(), resolved.app().getId(), input));
+    }
+
+    /** 分享页点赞/点踩，只允许操作本次分享产生的对话。 */
+    @PostMapping("/shares/{token}/logs/{logId}/feedback")
+    public ApiResult<ChatLogView> feedback(@PathVariable String token, @PathVariable String logId,
+                                           @RequestHeader(value = PASSWORD_HEADER, required = false)
+                                           String password,
+                                           @Valid @RequestBody FeedbackRequest request,
+                                           HttpServletRequest servletRequest) {
+        shareService.checkRate(token);
+        ShareService.Resolved resolved = shareService.resolve(token, password, true);
+        return ApiResult.ok(RequestIds.of(servletRequest), chatLogService.feedbackByShare(
+                resolved.share().getTenantId(), resolved.share().getId(), logId,
+                request.value(), request.note()));
     }
 
     /** 嵌入脚本：向目标容器注入一个指向分享页的 iframe。 */

@@ -1,6 +1,5 @@
 import { renderToString } from 'vue/server-renderer'
 import { createApp } from '../src/app'
-import { createRouter } from '../src/router'
 
 export async function render(url: string) {
   const { app, router } = createApp()

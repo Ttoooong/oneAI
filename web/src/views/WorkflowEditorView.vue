@@ -14,12 +14,15 @@
       <button class="btn btn-sm" :disabled="saving" @click="save">
         <span v-if="saving" class="spinner" /><span v-else>保存</span>
       </button>
+      <button class="btn btn-sm" @click="openVersions">版本</button>
+      <button class="btn btn-sm" @click="publish">发布</button>
       <button class="btn btn-sm btn-primary" :disabled="running" @click="run">
         <span v-if="running" class="spinner" /><span v-else>运行</span>
       </button>
     </div>
 
     <div v-if="error" class="alert alert-error">{{ error }}</div>
+    <div v-if="notice" class="alert alert-success">{{ notice }}</div>
 
     <div class="editor-body">
       <aside class="palette">
@@ -217,6 +220,15 @@
               <button class="btn btn-sm btn-danger" @click="removeEdge(edge.id)">删除</button>
             </div>
           </div>
+
+          <div class="field debug-field">
+            <label>单节点调试</label>
+            <div class="row">
+              <input v-model="debugInput" class="input" placeholder="该节点的模拟输入" />
+              <button class="btn btn-sm" :disabled="debugging" @click="debugNode">调试</button>
+            </div>
+            <pre v-if="debugResult" class="code-block mt-8">{{ debugResult.output || '（无输出）' }}</pre>
+          </div>
         </div>
       </aside>
     </div>
@@ -296,6 +308,36 @@
         </table>
       </div>
     </div>
+
+    <div v-if="showVersions" class="run-panel card">
+      <div class="run-head">
+        <input v-model="versionNote" class="input" placeholder="版本说明（可选）" />
+        <button class="btn btn-primary" :disabled="publishing" @click="publish">发布当前画布</button>
+        <span class="space" />
+        <button class="btn btn-sm" @click="showVersions = false">关闭</button>
+      </div>
+      <div class="run-body">
+        <div v-if="!versions.length" class="muted">还没有发布版本。发布会保存当前画布的完整快照。</div>
+        <table v-else>
+          <thead>
+            <tr>
+              <th style="width: 80px">版本</th>
+              <th>说明</th>
+              <th style="width: 180px">发布时间</th>
+              <th style="width: 100px">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="version in versions" :key="version.id">
+              <td><span class="tag">v{{ version.version }}</span></td>
+              <td>{{ version.note || '—' }}</td>
+              <td class="muted">{{ formatTime(version.createdAt) }}</td>
+              <td><button class="btn btn-sm" @click="restoreVersion(version)">回滚到此版本</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -304,7 +346,17 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { get } from '@/api/client'
 import { studioApi } from '@/api/studio'
-import type { KbView, McpServer, McpTool, StudioApp, WorkflowEdge, WorkflowNode, WorkflowRun } from '@/api/types'
+import type {
+  KbView,
+  McpServer,
+  McpTool,
+  StudioApp,
+  WorkflowDebugResult,
+  WorkflowEdge,
+  WorkflowNode,
+  WorkflowRun,
+  WorkflowVersion
+} from '@/api/types'
 import {
   NODE_DEFS,
   NODE_GROUPS,
@@ -346,6 +398,14 @@ const runInput = ref('')
 const runResult = ref<WorkflowRun | null>(null)
 const history = ref<WorkflowRun[]>([])
 const tab = ref('output')
+const notice = ref('')
+const showVersions = ref(false)
+const versions = ref<WorkflowVersion[]>([])
+const versionNote = ref('')
+const publishing = ref(false)
+const debugInput = ref('')
+const debugging = ref(false)
+const debugResult = ref<WorkflowDebugResult | null>(null)
 
 let dragState: { nodeId: string; offsetX: number; offsetY: number } | null = null
 
@@ -640,6 +700,67 @@ async function showHistory() {
     history.value = await studioApi.runs(appId.value)
   } catch (err) {
     error.value = (err as Error).message
+  }
+}
+
+async function openVersions() {
+  showVersions.value = true
+  notice.value = ''
+  try {
+    versions.value = await studioApi.versions(appId.value)
+  } catch (err) {
+    error.value = (err as Error).message
+  }
+}
+
+async function publish() {
+  publishing.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    if (dirty.value) {
+      await save()
+    }
+    const version = await studioApi.publishVersion(appId.value, versionNote.value.trim() || '发布版本')
+    notice.value = `已发布 v${version.version}`
+    versionNote.value = ''
+    showVersions.value = true
+    versions.value = await studioApi.versions(appId.value)
+  } catch (err) {
+    error.value = (err as Error).message
+  } finally {
+    publishing.value = false
+  }
+}
+
+async function restoreVersion(version: WorkflowVersion) {
+  if (!window.confirm(`确定回滚到 v${version.version}？当前画布会先自动备份。`)) {
+    return
+  }
+  error.value = ''
+  try {
+    await studioApi.restoreVersion(appId.value, version.id)
+    notice.value = `已回滚到 v${version.version}`
+    await load()
+    versions.value = await studioApi.versions(appId.value)
+  } catch (err) {
+    error.value = (err as Error).message
+  }
+}
+
+async function debugNode() {
+  if (!selected.value) {
+    return
+  }
+  debugging.value = true
+  error.value = ''
+  debugResult.value = null
+  try {
+    debugResult.value = await studioApi.debugNode(appId.value, selected.value.id, debugInput.value)
+  } catch (err) {
+    error.value = (err as Error).message
+  } finally {
+    debugging.value = false
   }
 }
 

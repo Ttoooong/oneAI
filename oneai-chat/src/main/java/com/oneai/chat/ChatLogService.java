@@ -53,6 +53,19 @@ public class ChatLogService {
         ChatLogEntity entity = logRepository.findById(logId)
                 .filter(log -> log.getTenantId().equals(tenantId))
                 .orElseThrow(() -> ApiException.notFound("对话记录不存在"));
+        return applyFeedback(entity, value, note);
+    }
+
+    /** 分享页反馈：只允许对本次分享产生的日志操作，避免跨应用篡改。 */
+    @Transactional
+    public ChatLogView feedbackByShare(String tenantId, String shareId, String logId, Integer value, String note) {
+        ChatLogEntity entity = logRepository.findById(logId)
+                .filter(log -> log.getTenantId().equals(tenantId) && shareId.equals(log.getShareId()))
+                .orElseThrow(() -> ApiException.notFound("对话记录不存在"));
+        return applyFeedback(entity, value, note);
+    }
+
+    private ChatLogView applyFeedback(ChatLogEntity entity, Integer value, String note) {
         int normalized = value == null ? 0 : value;
         if (normalized != 0 && normalized != 1 && normalized != -1) {
             throw ApiException.validation("反馈值只能是 1、-1 或 0");

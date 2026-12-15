@@ -25,6 +25,12 @@ const routes: RouteRecordRaw[] = [
     ]
   },
   {
+    path: '/share/:token',
+    name: 'share',
+    component: () => import('@/views/ShareChatView.vue'),
+    meta: { public: true, title: '分享对话' }
+  },
+  {
     path: '/',
     component: () => import('@/layouts/ConsoleLayout.vue'),
     children: [
@@ -99,6 +105,18 @@ const routes: RouteRecordRaw[] = [
         name: 'api-keys',
         component: () => import('@/views/ApiKeyView.vue'),
         meta: { title: 'API Key 与用量' }
+      },
+      {
+        path: 'logs',
+        name: 'chat-logs',
+        component: () => import('@/views/ChatLogsView.vue'),
+        meta: { title: '对话日志' }
+      },
+      {
+        path: 'team',
+        name: 'team',
+        component: () => import('@/views/TeamView.vue'),
+        meta: { title: '团队与权限' }
       }
     ]
   },

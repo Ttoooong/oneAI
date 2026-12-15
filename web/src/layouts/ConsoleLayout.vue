@@ -62,7 +62,14 @@ const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
 
-const groups = [
+interface NavItem {
+  to: string
+  label: string
+  icon: string
+  badge?: string
+}
+
+const groups: { title: string; items: NavItem[] }[] = [
   {
     title: '平台',
     items: [
@@ -77,12 +84,16 @@ const groups = [
     title: '资源',
     items: [
       { to: '/knowledge-bases', label: '知识库', icon: '知' },
-      { to: '/chat', label: '对话', icon: '对' }
+      { to: '/chat', label: '对话', icon: '对' },
+      { to: '/logs', label: '对话日志', icon: '志' }
     ]
   },
   {
     title: '开发者',
-    items: [{ to: '/api-keys', label: 'API Key 与用量', icon: 'K' }]
+    items: [
+      { to: '/api-keys', label: 'API Key 与用量', icon: 'K' },
+      { to: '/team', label: '团队与权限', icon: '队' }
+    ]
   }
 ]
 

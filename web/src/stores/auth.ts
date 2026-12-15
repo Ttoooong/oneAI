@@ -21,7 +21,9 @@ export const useAuthStore = defineStore('auth', {
   getters: {
     authenticated: (state) => state.user !== null,
     displayName: (state) => state.user?.displayName || state.user?.email || '',
-    tenantName: (state) => state.tenant?.name || ''
+    tenantName: (state) => state.tenant?.name || '',
+    role: (state) => state.user?.role || '',
+    userId: (state) => state.user?.id || ''
   },
 
   actions: {

@@ -32,18 +32,23 @@
         <div class="desc">{{ app.description || '未填写描述' }}</div>
         <div class="row mt-16">
           <RouterLink :to="`/workflows/${app.id}`" class="btn btn-sm btn-primary">打开画布</RouterLink>
+          <button class="btn btn-sm" @click="openShare(app)">发布分享</button>
           <button class="btn btn-sm btn-danger" @click="remove(app)">删除</button>
           <span class="space" />
+          <span v-if="app.published" class="tag tag-ok">已发布</span>
           <span class="muted">{{ formatTime(app.updatedAt) }}</span>
         </div>
       </div>
     </div>
+
+    <ShareDialog v-if="shareApp" :open="showShare" :app="shareApp" @close="showShare = false" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
+import ShareDialog from '@/components/ShareDialog.vue'
 import { studioApi } from '@/api/studio'
 import type { StudioApp } from '@/api/types'
 
@@ -55,6 +60,13 @@ const error = ref('')
 const creating = ref(false)
 const draftName = ref('')
 const draftDesc = ref('')
+const showShare = ref(false)
+const shareApp = ref<StudioApp | null>(null)
+
+function openShare(app: StudioApp) {
+  shareApp.value = app
+  showShare.value = true
+}
 
 async function load() {
   loading.value = true

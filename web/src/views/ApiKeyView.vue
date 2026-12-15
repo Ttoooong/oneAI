@@ -35,11 +35,22 @@
         <button class="btn btn-primary" @click="showCreate = !showCreate">新建 Key</button>
       </div>
 
-      <div v-if="showCreate" class="create-row">
-        <input v-model="newName" class="input" maxlength="64" placeholder="Key 名称，例如：生产环境" />
-        <button class="btn btn-primary" :disabled="!newName.trim() || creating" @click="create">
-          {{ creating ? '创建中...' : '创建' }}
-        </button>
+      <div v-if="showCreate" class="create-panel">
+        <div class="create-row">
+          <input v-model="newName" class="input" maxlength="64" placeholder="Key 名称，例如：生产环境" />
+          <input v-model.number="expireDays" class="input days" type="number" min="0" placeholder="有效天数（可选）" />
+          <button class="btn btn-primary" :disabled="!newName.trim() || creating" @click="create">
+            {{ creating ? '创建中...' : '创建' }}
+          </button>
+        </div>
+        <div class="scopes">
+          <span class="muted">作用域：</span>
+          <label v-for="scope in scopeOptions" :key="scope.value" class="scope">
+            <input v-model="newScopes" type="checkbox" :value="scope.value" />
+            <span>{{ scope.label }}</span>
+          </label>
+          <span class="muted">不选表示不限制</span>
+        </div>
       </div>
 
       <table v-if="keys.length">
@@ -47,16 +58,34 @@
           <tr>
             <th>名称</th>
             <th>前缀</th>
+            <th>作用域</th>
+            <th>状态</th>
             <th>创建时间</th>
             <th>最近使用</th>
+            <th>操作</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="key in keys" :key="key.id">
             <td>{{ key.name }}</td>
             <td><code>{{ key.prefix }}…</code></td>
+            <td>
+              <span v-if="!key.scopes.length" class="tag">全部</span>
+              <span v-for="scope in key.scopes" :key="scope" class="tag tag-scope">{{ scopeLabel(scope) }}</span>
+            </td>
+            <td>
+              <span v-if="!key.enabled" class="tag tag-failed">已吊销</span>
+              <span v-else-if="expired(key)" class="tag tag-failed">已过期</span>
+              <span v-else class="tag tag-ready">启用</span>
+              <div v-if="key.expiresAt" class="muted small">至 {{ formatTime(key.expiresAt) }}</div>
+            </td>
             <td class="muted">{{ formatTime(key.createdAt) }}</td>
             <td class="muted">{{ key.lastUsedAt ? formatTime(key.lastUsedAt) : '从未使用' }}</td>
+            <td>
+              <button v-if="key.enabled" class="btn btn-sm" @click="rotate(key)">轮换</button>
+              <button v-if="key.enabled" class="btn btn-sm btn-danger" @click="revoke(key)">吊销</button>
+              <span v-else class="muted">—</span>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -112,10 +141,19 @@ const summary = ref<UsageResponse['summary']>({
 const windowDays = ref(30)
 const showCreate = ref(false)
 const newName = ref('')
+const newScopes = ref<string[]>([])
+const expireDays = ref<number | null>(null)
 const creating = ref(false)
 const plainKey = ref('')
 const error = ref('')
 const notice = ref('')
+
+const scopeOptions = [
+  { value: 'chat', label: '对话' },
+  { value: 'kb', label: '知识库' },
+  { value: 'studio', label: '应用编排' },
+  { value: 'admin', label: '管理' }
+]
 
 const usage = computed(() => summary.value)
 
@@ -143,9 +181,18 @@ async function create() {
   creating.value = true
   error.value = ''
   try {
-    const created = await post<CreatedApiKey>('/api-keys', { name: newName.value.trim() })
+    const expiresAt = expireDays.value && expireDays.value > 0
+      ? new Date(Date.now() + expireDays.value * 86_400_000).toISOString()
+      : undefined
+    const created = await post<CreatedApiKey>('/api-keys', {
+      name: newName.value.trim(),
+      scopes: newScopes.value,
+      expiresAt
+    })
     plainKey.value = created.plainKey
     newName.value = ''
+    newScopes.value = []
+    expireDays.value = null
     showCreate.value = false
     notice.value = `API Key「${created.name}」创建成功`
     await load()
@@ -154,6 +201,43 @@ async function create() {
   } finally {
     creating.value = false
   }
+}
+
+async function revoke(key: ApiKeyView) {
+  if (!window.confirm(`确定吊销「${key.name}」？吊销后使用该密钥的调用会立即失败。`)) {
+    return
+  }
+  error.value = ''
+  try {
+    await post<void>(`/api-keys/${key.id}/revoke`)
+    notice.value = `API Key「${key.name}」已吊销`
+    await load()
+  } catch (ex) {
+    error.value = ex instanceof ApiRequestError ? ex.message : '吊销失败'
+  }
+}
+
+async function rotate(key: ApiKeyView) {
+  if (!window.confirm(`确定轮换「${key.name}」？旧密钥会立即失效。`)) {
+    return
+  }
+  error.value = ''
+  try {
+    const created = await post<CreatedApiKey>(`/api-keys/${key.id}/rotate`)
+    plainKey.value = created.plainKey
+    notice.value = `已生成新密钥，旧密钥已失效`
+    await load()
+  } catch (ex) {
+    error.value = ex instanceof ApiRequestError ? ex.message : '轮换失败'
+  }
+}
+
+function scopeLabel(scope: string) {
+  return scopeOptions.find((option) => option.value === scope)?.label || scope
+}
+
+function expired(key: ApiKeyView) {
+  return Boolean(key.expiresAt && new Date(key.expiresAt).getTime() < Date.now())
 }
 
 function formatTime(value: string) {
@@ -219,7 +303,36 @@ section.card {
 .create-row {
   display: flex;
   gap: 10px;
+  margin-bottom: 10px;
+}
+
+.create-row .days {
+  max-width: 160px;
+}
+
+.scopes {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
   margin-bottom: 14px;
+  font-size: 13px;
+}
+
+.scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tag-scope {
+  margin-right: 4px;
+  background: #eef2ff;
+  color: #3730a3;
+}
+
+.small {
+  font-size: 11px;
 }
 
 .key-reveal {

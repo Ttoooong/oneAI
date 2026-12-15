@@ -125,6 +125,9 @@ export interface ApiKeyView {
   id: string
   name: string
   prefix: string
+  scopes: string[]
+  expiresAt: string | null
+  enabled: boolean
   createdAt: string
   lastUsedAt: string | null
 }
@@ -134,6 +137,8 @@ export interface CreatedApiKey {
   name: string
   prefix: string
   plainKey: string
+  scopes: string[]
+  expiresAt: string | null
   createdAt: string
 }
 
@@ -212,6 +217,75 @@ export interface WorkflowRun {
   error: string | null
   durationMs: number
   startedAt: string
+}
+
+export interface AppShare {
+  id: string
+  appId: string
+  name: string
+  token: string
+  enabled: boolean
+  requirePassword: boolean
+  expiresAt: string | null
+  accessCount: number
+  lastAccessAt: string | null
+  createdAt: string
+}
+
+export interface PublicShare {
+  appName: string
+  appType: string
+  icon: string | null
+  description: string | null
+  openingMessage: string | null
+  requirePassword: boolean
+}
+
+export interface ChatLog {
+  id: string
+  appId: string | null
+  source: string
+  userId: string | null
+  question: string
+  answer: string
+  promptTokens: number
+  completionTokens: number
+  feedback: number
+  feedbackNote: string | null
+  createdAt: string
+}
+
+export interface ChatLogStats {
+  total: number
+  up: number
+  down: number
+}
+
+export interface TenantMember {
+  id: string
+  userId: string
+  email: string
+  displayName: string
+  role: string
+  createdAt: string
+}
+
+export interface WorkflowVersion {
+  id: string
+  appId: string
+  version: number
+  note: string | null
+  createdBy: string | null
+  createdAt: string
+}
+
+export interface WorkflowDebugResult {
+  nodeId: string
+  nodeType: string
+  nodeName: string
+  output: string
+  vars: Record<string, string>
+  durationMs: number
 }
 
 export interface McpTool {

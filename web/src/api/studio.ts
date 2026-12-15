@@ -4,12 +4,15 @@
 
 import { del, get, post, put } from './client'
 import type {
+  AppShare,
   McpServer,
   Skill,
   SkillParam,
   StudioApp,
   StudioOverview,
-  WorkflowRun
+  WorkflowDebugResult,
+  WorkflowRun,
+  WorkflowVersion
 } from './types'
 
 export const studioApi = {
@@ -39,6 +42,24 @@ export const studioApi = {
   runWorkflow: (appId: string, input: string) =>
     post<WorkflowRun>(`/studio/apps/${appId}/workflow/run`, { input }),
   runs: (appId: string) => get<WorkflowRun[]>(`/studio/apps/${appId}/runs`),
+  debugNode: (appId: string, nodeId: string, input: string) =>
+    post<WorkflowDebugResult>(`/studio/apps/${appId}/workflow/debug`, { nodeId, input }),
+  versions: (appId: string) => get<WorkflowVersion[]>(`/studio/apps/${appId}/versions`),
+  publishVersion: (appId: string, note: string) =>
+    post<WorkflowVersion>(`/studio/apps/${appId}/versions`, { note }),
+  restoreVersion: (appId: string, versionId: string) =>
+    post<StudioApp>(`/studio/apps/${appId}/versions/${versionId}/restore`),
+
+  shares: (appId: string) => get<AppShare[]>(`/studio/apps/${appId}/shares`),
+  createShare: (appId: string, body: { name?: string; password?: string; expiresAt?: string }) =>
+    post<AppShare>(`/studio/apps/${appId}/shares`, body),
+  updateShare: (
+    appId: string,
+    shareId: string,
+    body: { name?: string; password?: string; enabled?: boolean; expiresAt?: string }
+  ) => put<AppShare>(`/studio/apps/${appId}/shares/${shareId}`, body),
+  deleteShare: (appId: string, shareId: string) =>
+    del<void>(`/studio/apps/${appId}/shares/${shareId}`),
 
   mcpServers: () => get<McpServer[]>('/studio/mcp/servers'),
   createMcpServer: (body: {

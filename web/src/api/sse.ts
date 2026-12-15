@@ -10,6 +10,8 @@ export interface StreamHandlers {
   onDelta?: (text: string) => void
   onDone?: () => void
   onError?: (message: string) => void
+  /** done 事件携带的对话日志 ID，用于提交点赞/点踩。 */
+  onLogId?: (logId: string) => void
 }
 
 /**
@@ -22,11 +24,13 @@ export async function streamChat(
   body: unknown,
   token: string | null,
   handlers: StreamHandlers,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  extraHeaders?: Record<string, string>
 ): Promise<void> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    Accept: 'text/event-stream'
+    Accept: 'text/event-stream',
+    ...(extraHeaders || {})
   }
   if (token) {
     headers['Authorization'] = `Bearer ${token}`
@@ -120,6 +124,14 @@ function handleFrame(frame: string, handlers: StreamHandlers) {
       }
       break
     case 'done':
+      try {
+        const parsed = JSON.parse(payload)
+        if (parsed && typeof parsed.logId === 'string') {
+          handlers.onLogId?.(parsed.logId)
+        }
+      } catch {
+        // done 事件没有可解析内容时忽略
+      }
       break
     default:
       break

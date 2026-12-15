@@ -78,7 +78,15 @@ class ShareFlowTest {
         Matcher matcher = LOG_ID.matcher(stream.getBody());
         assertThat(matcher.find()).isTrue();
         String logId = matcher.group(1);
-        post(token, "/api/v1/chat/logs/" + logId + "/feedback", Map.of("value", 1, "note", "回答准确"));
+
+        HttpHeaders feedbackHeaders = new HttpHeaders();
+        feedbackHeaders.setContentType(MediaType.APPLICATION_JSON);
+        ResponseEntity<Map> fed = rest.exchange(
+                "/api/v1/public/shares/" + shareToken + "/logs/" + logId + "/feedback",
+                HttpMethod.POST, new HttpEntity<>(Map.of("value", 1, "note", "分享页点赞"), feedbackHeaders),
+                Map.class);
+        assertThat(fed.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(((Map<String, Object>) fed.getBody().get("data")).get("feedback")).isEqualTo(1);
 
         ResponseEntity<Map> stats = rest.exchange("/api/v1/chat/logs/stats?appId=" + appId, HttpMethod.GET,
                 new HttpEntity<>(headers(token)), Map.class);

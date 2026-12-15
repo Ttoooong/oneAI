@@ -223,6 +223,11 @@ button {
   color: #5346b8;
 }
 
+.tag-ok {
+  background: #e7f7ee;
+  color: #1f7a4d;
+}
+
 .tag-skill {
   background: #e8f6f1;
   color: #1f7a5c;
