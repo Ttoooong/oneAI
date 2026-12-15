@@ -74,6 +74,7 @@ public class WorkflowEngine {
     private final RetrievalService retrievalService;
     private final ChatModel chatModel;
     private final McpService mcpService;
+    private final PluginService pluginService;
     private final WorkflowRunRepository runRepository;
     private final FileRepository fileRepository;
     private final ObjectStorage objectStorage;
@@ -84,13 +85,14 @@ public class WorkflowEngine {
     private final ThreadLocal<Integer> subflowDepth = ThreadLocal.withInitial(() -> 0);
 
     public WorkflowEngine(AppService appService, RetrievalService retrievalService, ChatModel chatModel,
-                          McpService mcpService, WorkflowRunRepository runRepository,
-                          FileRepository fileRepository, ObjectStorage objectStorage,
-                          ObjectMapper objectMapper) {
+                          McpService mcpService, PluginService pluginService,
+                          WorkflowRunRepository runRepository, FileRepository fileRepository,
+                          ObjectStorage objectStorage, ObjectMapper objectMapper) {
         this.appService = appService;
         this.retrievalService = retrievalService;
         this.chatModel = chatModel;
         this.mcpService = mcpService;
+        this.pluginService = pluginService;
         this.runRepository = runRepository;
         this.fileRepository = fileRepository;
         this.objectStorage = objectStorage;
@@ -300,6 +302,7 @@ public class WorkflowEngine {
             case "KB_SEARCH" -> runKnowledgeSearch(cfg, vars, input, tenantId);
             case "HTTP" -> runHttp(cfg, vars, input);
             case "TOOL" -> runTool(cfg, vars, tenantId);
+            case "PLUGIN" -> runPlugin(cfg, vars, tenantId);
             case "READ_FILE" -> runReadFile(cfg, vars, tenantId);
             case "CODE" -> runCode(cfg, vars, input);
             case "VARIABLE_UPDATE" -> runVariableUpdate(cfg, vars);
@@ -586,6 +589,16 @@ public class WorkflowEngine {
         }
         Map<String, Object> arguments = parseArguments(render(text(cfg, "arguments", "{}"), vars));
         return NodeResult.of(mcpService.callTool(tenantId, serverId, toolName, arguments).content());
+    }
+
+    private NodeResult runPlugin(Map<String, Object> cfg, Map<String, String> vars, String tenantId) {
+        String pluginId = text(cfg, "pluginId", "").strip();
+        if (pluginId.isBlank()) {
+            throw ApiException.validation("插件节点需要选择插件");
+        }
+        Map<String, Object> arguments = parseArguments(render(text(cfg, "arguments", "{}"), vars));
+        var result = pluginService.invoke(tenantId, pluginId, arguments);
+        return NodeResult.withVars(result.content(), Map.of("status", String.valueOf(result.status())));
     }
 
     private Map<String, Object> parseArguments(String json) {

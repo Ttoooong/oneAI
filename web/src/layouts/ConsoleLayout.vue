@@ -98,7 +98,8 @@ const groups: { title: string; items: NavItem[] }[] = [
       { to: '/workflows', label: '工作流平台', icon: '流' },
       { to: '/agents', label: 'Agent 平台', icon: 'A' },
       { to: '/mcp', label: 'MCP Hub', icon: 'M' },
-      { to: '/skills', label: 'Skills Hub', icon: 'S' }
+      { to: '/skills', label: 'Skills Hub', icon: 'S' },
+      { to: '/plugins', label: '插件中心', icon: '插' }
     ]
   },
   {

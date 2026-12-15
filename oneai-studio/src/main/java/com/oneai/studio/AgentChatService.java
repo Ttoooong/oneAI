@@ -43,12 +43,15 @@ public class AgentChatService {
     private static final int HISTORY_LIMIT = 10;
     private static final Pattern TOOL_COMMAND =
             Pattern.compile("^/tool\\s+(?:(\\S+)/)?([\\w.-]+)\\s*(\\{.*})?\\s*$", Pattern.DOTALL);
+    private static final Pattern PLUGIN_COMMAND =
+            Pattern.compile("^/plugin\\s+([\\w.-]+)\\s*(\\{.*})?\\s*$", Pattern.DOTALL);
 
     private final AppService appService;
     private final RetrievalService retrieval;
     private final SkillRepository skillRepository;
     private final McpServerRepository mcpServerRepository;
     private final McpService mcpService;
+    private final PluginService pluginService;
     private final ChatModel chatModel;
     private final UsageRecordRepository usageRepository;
     private final ChatLogService chatLogService;
@@ -56,7 +59,7 @@ public class AgentChatService {
 
     public AgentChatService(AppService appService, RetrievalService retrieval,
                             SkillRepository skillRepository, McpServerRepository mcpServerRepository,
-                            McpService mcpService, ChatModel chatModel,
+                            McpService mcpService, PluginService pluginService, ChatModel chatModel,
                             UsageRecordRepository usageRepository, ChatLogService chatLogService,
                             ObjectMapper objectMapper) {
         this.appService = appService;
@@ -64,6 +67,7 @@ public class AgentChatService {
         this.skillRepository = skillRepository;
         this.mcpServerRepository = mcpServerRepository;
         this.mcpService = mcpService;
+        this.pluginService = pluginService;
         this.chatModel = chatModel;
         this.usageRepository = usageRepository;
         this.chatLogService = chatLogService;
@@ -114,6 +118,15 @@ public class AgentChatService {
             messages.add(ModelMessage.system("可用工具（通过 /tool 工具名 {参数} 调用）：\n" + describeTools(tools)));
         }
 
+        List<String> pluginIds = stringList(config.get("pluginIds"));
+        if (!pluginIds.isEmpty()) {
+            String described = pluginService.describePlugins(tenantId, pluginIds);
+            if (!described.isBlank()) {
+                messages.add(ModelMessage.system(
+                        "可用插件（通过 /plugin 插件ID {JSON 参数} 调用）：\n" + described));
+            }
+        }
+
         List<Citation> citations = new ArrayList<>();
         if (!kbIds.isEmpty()) {
             var hits = retrieval.search(tenantId, kbIds, request.message(), DEFAULT_TOP_K);
@@ -140,6 +153,18 @@ public class AgentChatService {
                 messages.add(ModelMessage.system("工具 " + toolName + " 的执行结果：\n" + result));
             } catch (Exception ex) {
                 messages.add(ModelMessage.system("工具 " + toolName + " 调用失败：" + ex.getMessage()));
+            }
+        }
+
+        Matcher pluginMatcher = PLUGIN_COMMAND.matcher(request.message().strip());
+        if (pluginMatcher.matches() && !pluginIds.isEmpty()) {
+            String pluginId = pluginMatcher.group(1);
+            Map<String, Object> arguments = parseArguments(pluginMatcher.group(2));
+            try {
+                var result = pluginService.invoke(tenantId, pluginId, arguments);
+                messages.add(ModelMessage.system("插件 " + pluginId + " 的执行结果：\n" + result.content()));
+            } catch (Exception ex) {
+                messages.add(ModelMessage.system("插件 " + pluginId + " 调用失败：" + ex.getMessage()));
             }
         }
 

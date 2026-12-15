@@ -54,8 +54,17 @@
             <span class="muted">· {{ server.tools.length }} 个工具</span>
           </label>
         </div>
+        <div class="field">
+          <label>挂载插件</label>
+          <div v-if="!plugins.length" class="muted">还没有插件，可先到插件中心创建或导入 OpenAPI。</div>
+          <label v-for="plugin in plugins" :key="plugin.id" class="check-row">
+            <input type="checkbox" :checked="pluginIds.includes(plugin.id)" @change="toggle(pluginIds, plugin.id)" />
+            {{ plugin.name }}
+            <span class="muted">· {{ plugin.method }}</span>
+          </label>
+        </div>
         <div class="muted">
-          工具调用方式：在对话框输入 <code>/tool 工具名 {"参数":"值"}</code>，服务端会执行工具并把结果并入上下文。
+          工具调用方式：在对话框输入 <code>/tool 工具名 {"参数":"值"}</code>，插件用 <code>/plugin 插件ID {"参数":"值"}</code>，服务端会执行并把结果并入上下文。
         </div>
       </div>
 
@@ -100,7 +109,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import { get, getToken } from '@/api/client'
 import { studioApi } from '@/api/studio'
 import { streamChat } from '@/api/sse'
-import type { Citation, KbView, McpServer, Skill, StudioApp } from '@/api/types'
+import type { Citation, KbView, McpServer, Plugin, Skill, StudioApp } from '@/api/types'
 
 interface PreviewMessage {
   role: 'user' | 'assistant'
@@ -117,10 +126,12 @@ const systemPrompt = ref('')
 const kbIds = ref<string[]>([])
 const skillIds = ref<string[]>([])
 const mcpIds = ref<string[]>([])
+const pluginIds = ref<string[]>([])
 
 const knowledgeBases = ref<KbView[]>([])
 const skills = ref<Skill[]>([])
 const mcpServers = ref<McpServer[]>([])
+const plugins = ref<Plugin[]>([])
 
 const saving = ref(false)
 const error = ref('')
@@ -133,11 +144,12 @@ const streaming = ref(false)
 async function load() {
   error.value = ''
   try {
-    const [detail, kbs, skillList, servers] = await Promise.all([
+    const [detail, kbs, skillList, servers, pluginList] = await Promise.all([
       studioApi.app(appId.value),
       get<KbView[]>('/knowledge-bases').catch(() => [] as KbView[]),
       studioApi.skills().catch(() => [] as Skill[]),
-      studioApi.mcpServers().catch(() => [] as McpServer[])
+      studioApi.mcpServers().catch(() => [] as McpServer[]),
+      studioApi.plugins().catch(() => [] as Plugin[])
     ])
     app.value = detail
     name.value = detail.name
@@ -145,9 +157,11 @@ async function load() {
     kbIds.value = arrayOf(detail.config?.knowledgeBaseIds)
     skillIds.value = arrayOf(detail.config?.skillIds)
     mcpIds.value = arrayOf(detail.config?.mcpServerIds)
+    pluginIds.value = arrayOf(detail.config?.pluginIds)
     knowledgeBases.value = kbs
     skills.value = skillList
     mcpServers.value = servers
+    plugins.value = pluginList
   } catch (err) {
     error.value = (err as Error).message
   }
@@ -176,7 +190,8 @@ async function save() {
       systemPrompt: systemPrompt.value,
       knowledgeBaseIds: kbIds.value,
       skillIds: skillIds.value,
-      mcpServerIds: mcpIds.value
+      mcpServerIds: mcpIds.value,
+      pluginIds: pluginIds.value
     }
     const updated = await studioApi.updateApp(appId.value, { name: name.value, config })
     app.value = updated

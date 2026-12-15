@@ -436,6 +436,31 @@ export const NODE_DEFS: NodeDef[] = [
     defaults: { appId: '', input: '{{input}}' }
   },
   {
+    type: 'PLUGIN',
+    label: '调用插件',
+    group: '工具',
+    color: '#0d9488',
+    icon: '插',
+    desc: '调用插件中心登记的 HTTP 插件',
+    fields: [
+      {
+        key: 'pluginId',
+        label: '插件 ID',
+        type: 'text',
+        placeholder: '插件中心可复制 ID',
+        help: '在插件中心创建后，用测试面板确认参数'
+      },
+      {
+        key: 'arguments',
+        label: '参数 JSON',
+        type: 'textarea',
+        rows: 3,
+        placeholder: '{"city":"{{input}}"}'
+      }
+    ],
+    defaults: { pluginId: '', arguments: '{}' }
+  },
+  {
     type: 'USER_SELECT',
     label: '用户选择',
     group: '逻辑',

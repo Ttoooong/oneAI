@@ -101,6 +101,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: 'Skills Hub' }
       },
       {
+        path: 'plugins',
+        name: 'plugins',
+        component: () => import('@/views/PluginHubView.vue'),
+        meta: { title: '插件中心' }
+      },
+      {
         path: 'chat',
         name: 'chat',
         component: () => import('@/views/ChatView.vue'),

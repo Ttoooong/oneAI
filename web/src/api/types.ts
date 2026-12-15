@@ -348,8 +348,7 @@ export interface WorkflowDebugResult {
   durationMs: number
 }
 
-/** 工作流触发器：定时任务或 Webhook。 */
-export interface WorkflowTrigger {
+/** 工作流触发器：定时任务或 Webhook。 */export interface WorkflowTrigger {
   id: string
   appId: string
   type: string
@@ -362,6 +361,27 @@ export interface WorkflowTrigger {
   lastStatus: string | null
   lastError: string | null
   createdAt: string
+}
+
+/** HTTP 插件：可被工作流节点与 Agent 复用。 */
+export interface Plugin {
+  id: string
+  name: string
+  description: string | null
+  type: string
+  method: string
+  url: string
+  headers: Record<string, string>
+  schema: string | null
+  enabled: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface InvokePluginResult {
+  content: string
+  status: number
+  durationMs: number
 }
 
 export interface McpTool {

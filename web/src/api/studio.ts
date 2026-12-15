@@ -6,10 +6,12 @@ import { del, get, post, put } from './client'
 import type {
   AppShare,
   McpServer,
+  Plugin,
   Skill,
   SkillParam,
   StudioApp,
   StudioOverview,
+  InvokePluginResult,
   WorkflowDebugResult,
   WorkflowRun,
   WorkflowTrigger,
@@ -134,5 +136,30 @@ export const studioApi = {
     post<{ output: string; promptTokens: number; completionTokens: number }>(
       `/studio/skills/${skillId}/run`,
       { input }
-    )
+    ),
+
+  plugins: () => get<Plugin[]>('/studio/plugins'),
+  createPlugin: (body: {
+    name: string
+    description?: string
+    type?: string
+    method: string
+    url: string
+    headers?: Record<string, string>
+    schema?: string
+    enabled?: boolean
+  }) => post<Plugin>('/studio/plugins', body),
+  updatePlugin: (pluginId: string, body: {
+    name?: string
+    description?: string
+    method?: string
+    url?: string
+    headers?: Record<string, string>
+    enabled?: boolean
+  }) => put<Plugin>(`/studio/plugins/${pluginId}`, body),
+  deletePlugin: (pluginId: string) => del<void>(`/studio/plugins/${pluginId}`),
+  invokePlugin: (pluginId: string, args: Record<string, unknown>) =>
+    post<InvokePluginResult>(`/studio/plugins/${pluginId}/invoke`, { arguments: args }),
+  importOpenApi: (spec: string) =>
+    post<{ imported: number; plugins: Plugin[] }>('/studio/plugins/import', { spec })
 }
