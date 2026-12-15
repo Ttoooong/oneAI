@@ -23,6 +23,23 @@
           <input v-model="name" class="input" />
         </div>
         <div class="field">
+          <label>应用变量</label>
+          <div v-for="(item, index) in variableList" :key="index" class="row var-row">
+            <input v-model="item.key" class="input" placeholder="变量名，如 userName" />
+            <input v-model="item.value" class="input" placeholder="默认值" />
+            <button class="btn btn-sm btn-danger" @click="variableList.splice(index, 1)">删除</button>
+          </div>
+          <button class="btn btn-sm" @click="variableList.push({ key: '', value: '' })">+ 添加变量</button>
+          <p class="muted">提示词与对话中可用 <code>{{ '{{变量名}}' }}</code> 引用，对话页也可临时覆盖。</p>
+        </div>
+        <div class="field">
+          <label>工具调用模式</label>
+          <select v-model="toolMode" class="select">
+            <option value="MANUAL">手动：使用 /tool、/plugin 指令</option>
+            <option value="AUTO">自主：模型决定是否调用工具/插件</option>
+          </select>
+        </div>
+        <div class="field">
           <label>系统提示词</label>
           <textarea v-model="systemPrompt" class="textarea" rows="6" />
         </div>
@@ -127,6 +144,8 @@ const kbIds = ref<string[]>([])
 const skillIds = ref<string[]>([])
 const mcpIds = ref<string[]>([])
 const pluginIds = ref<string[]>([])
+const variableList = ref<{ key: string; value: string }[]>([])
+const toolMode = ref('MANUAL')
 
 const knowledgeBases = ref<KbView[]>([])
 const skills = ref<Skill[]>([])
@@ -158,6 +177,11 @@ async function load() {
     skillIds.value = arrayOf(detail.config?.skillIds)
     mcpIds.value = arrayOf(detail.config?.mcpServerIds)
     pluginIds.value = arrayOf(detail.config?.pluginIds)
+    variableList.value = Object.entries(detail.config?.variables || {}).map(([key, value]) => ({
+      key,
+      value: String(value ?? '')
+    }))
+    toolMode.value = String(detail.config?.toolMode || 'MANUAL')
     knowledgeBases.value = kbs
     skills.value = skillList
     mcpServers.value = servers
@@ -191,7 +215,11 @@ async function save() {
       knowledgeBaseIds: kbIds.value,
       skillIds: skillIds.value,
       mcpServerIds: mcpIds.value,
-      pluginIds: pluginIds.value
+      pluginIds: pluginIds.value,
+      toolMode: toolMode.value,
+      variables: Object.fromEntries(
+        variableList.value.filter((item) => item.key.trim()).map((item) => [item.key.trim(), item.value])
+      )
     }
     const updated = await studioApi.updateApp(appId.value, { name: name.value, config })
     app.value = updated

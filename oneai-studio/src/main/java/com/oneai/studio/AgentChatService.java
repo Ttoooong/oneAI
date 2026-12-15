@@ -12,15 +12,20 @@ import com.oneai.contract.studio.StudioDtos.McpToolView;
 import com.oneai.contract.studio.StudioDtos.SkillParam;
 import com.oneai.chat.ChatLogService;
 import com.oneai.dal.entity.AppEntity;
+import com.oneai.dal.entity.FileEntity;
 import com.oneai.dal.entity.McpServerEntity;
 import com.oneai.dal.entity.SkillEntity;
 import com.oneai.dal.entity.UsageRecordEntity;
+import com.oneai.dal.repo.FileRepository;
 import com.oneai.dal.repo.McpServerRepository;
 import com.oneai.dal.repo.SkillRepository;
 import com.oneai.dal.repo.UsageRecordRepository;
 import com.oneai.kb.RetrievalService;
+import com.oneai.kb.TextExtractor;
+import com.oneai.storage.ObjectStorage;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -55,12 +60,15 @@ public class AgentChatService {
     private final ChatModel chatModel;
     private final UsageRecordRepository usageRepository;
     private final ChatLogService chatLogService;
+    private final FileRepository fileRepository;
+    private final ObjectStorage objectStorage;
     private final ObjectMapper objectMapper;
 
     public AgentChatService(AppService appService, RetrievalService retrieval,
                             SkillRepository skillRepository, McpServerRepository mcpServerRepository,
                             McpService mcpService, PluginService pluginService, ChatModel chatModel,
                             UsageRecordRepository usageRepository, ChatLogService chatLogService,
+                            FileRepository fileRepository, ObjectStorage objectStorage,
                             ObjectMapper objectMapper) {
         this.appService = appService;
         this.retrieval = retrieval;
@@ -71,11 +79,14 @@ public class AgentChatService {
         this.chatModel = chatModel;
         this.usageRepository = usageRepository;
         this.chatLogService = chatLogService;
+        this.fileRepository = fileRepository;
+        this.objectStorage = objectStorage;
         this.objectMapper = objectMapper;
     }
 
     public record Preparation(List<Citation> citations, List<ModelMessage> messages, int promptTokens,
-                              String appId, String question) {
+                              String appId, String question, List<String> serverIds, List<String> pluginIds,
+                              boolean autoTools, Map<String, String> variables) {
     }
 
     /** 流式回答结果：正文与对话日志 ID，后者用于前端提交点赞/点踩。 */
@@ -90,15 +101,39 @@ public class AgentChatService {
         }
         Map<String, Object> config = appService.readJson(app.getConfig());
 
-        String systemPrompt = text(config.get("systemPrompt"), "你是 oneAI 的智能助手。");
+        // 应用级变量：应用配置里的默认值 + 本次请求传入的值，供提示词模板使用。
+        Map<String, String> variables = readVariables(config.get("variables"));
+        if (request.variables() != null) {
+            request.variables().forEach((key, value) -> {
+                if (key != null && !key.isBlank() && value != null) {
+                    variables.put(key, value);
+                }
+            });
+        }
+        String question = renderVariables(request.message(), variables);
+
+        String systemPrompt = renderVariables(
+                text(config.get("systemPrompt"), "你是 oneAI 的智能助手。"), variables);
         List<String> kbIds = request.knowledgeBaseIds() != null && !request.knowledgeBaseIds().isEmpty()
                 ? request.knowledgeBaseIds()
                 : stringList(config.get("knowledgeBaseIds"));
         List<String> skillIds = stringList(config.get("skillIds"));
         List<String> serverIds = stringList(config.get("mcpServerIds"));
+        boolean autoTools = "AUTO".equalsIgnoreCase(text(config.get("toolMode"), "MANUAL"));
 
         List<ModelMessage> messages = new ArrayList<>();
         messages.add(ModelMessage.system(systemPrompt));
+        if (!variables.isEmpty()) {
+            StringBuilder values = new StringBuilder("应用变量：\n");
+            variables.forEach((key, value) -> values.append("- ").append(key).append(" = ")
+                    .append(value).append('\n'));
+            messages.add(ModelMessage.system(values.toString()));
+        }
+
+        List<String> fileIds = request.fileIds() == null ? List.of() : request.fileIds();
+        if (!fileIds.isEmpty()) {
+            messages.add(ModelMessage.system("本轮上传的文件内容：\n" + describeFiles(tenantId, fileIds)));
+        }
 
         List<SkillEntity> skills = skillIds.isEmpty() ? List.of()
                 : skillRepository.findByTenantIdAndIdIn(tenantId, skillIds);
@@ -129,7 +164,7 @@ public class AgentChatService {
 
         List<Citation> citations = new ArrayList<>();
         if (!kbIds.isEmpty()) {
-            var hits = retrieval.search(tenantId, kbIds, request.message(), DEFAULT_TOP_K);
+            var hits = retrieval.search(tenantId, kbIds, question, DEFAULT_TOP_K);
             if (!hits.isEmpty()) {
                 StringBuilder context = new StringBuilder();
                 int index = 1;
@@ -143,7 +178,7 @@ public class AgentChatService {
             }
         }
 
-        Matcher matcher = TOOL_COMMAND.matcher(request.message().strip());
+        Matcher matcher = TOOL_COMMAND.matcher(question.strip());
         if (matcher.matches() && !serverIds.isEmpty()) {
             String serverId = matcher.group(1) == null ? serverIds.get(0) : matcher.group(1);
             String toolName = matcher.group(2);
@@ -156,7 +191,7 @@ public class AgentChatService {
             }
         }
 
-        Matcher pluginMatcher = PLUGIN_COMMAND.matcher(request.message().strip());
+        Matcher pluginMatcher = PLUGIN_COMMAND.matcher(question.strip());
         if (pluginMatcher.matches() && !pluginIds.isEmpty()) {
             String pluginId = pluginMatcher.group(1);
             Map<String, Object> arguments = parseArguments(pluginMatcher.group(2));
@@ -180,15 +215,20 @@ public class AgentChatService {
                         item.content()));
             }
         }
-        messages.add(ModelMessage.user(request.message()));
+        messages.add(ModelMessage.user(question));
 
         int promptTokens = messages.stream().mapToInt(message -> TokenCounter.estimate(message.content())).sum();
-        return new Preparation(citations, messages, promptTokens, app.getId(), request.message());
+        return new Preparation(citations, messages, promptTokens, app.getId(), question,
+                serverIds, pluginIds, autoTools, variables);
     }
 
     /** 与对话主链路一致：流式生成期间不持有事务。 */
     public Answer streamAnswer(String tenantId, String userId, Preparation preparation, String source,
                                String shareId, Consumer<String> onDelta) {
+        // 自主工具选择：先让模型判断是否需要调用工具/插件，执行后把结果并入上下文再生成回答。
+        if (preparation.autoTools()) {
+            maybeExecuteAutoTool(tenantId, preparation);
+        }
         StringBuilder answer = new StringBuilder();
         chatModel.stream(preparation.messages(), delta -> {
             answer.append(delta);
@@ -211,6 +251,144 @@ public class AgentChatService {
         String logId = chatLogService.record(tenantId, preparation.appId(), null, shareId, source, userId,
                 preparation.question(), content, preparation.promptTokens(), completionTokens);
         return new Answer(content, logId);
+    }
+
+    /**
+     * AUTO 模式：先让模型输出一次调用计划，服务端执行后把结果写回上下文。
+     * 解析失败或模型判断无需调用时静默跳过，不影响正常回答。
+     */
+    private void maybeExecuteAutoTool(String tenantId, Preparation preparation) {
+        if (preparation.serverIds().isEmpty() && preparation.pluginIds().isEmpty()) {
+            return;
+        }
+        try {
+            List<ModelMessage> planning = new ArrayList<>(preparation.messages());
+            planning.add(ModelMessage.system("""
+                    你可以使用上面列出的工具与插件。若需要调用，只输出一行 JSON：
+                    {"kind":"tool","target":"工具名","arguments":{...}}
+                    或 {"kind":"plugin","target":"插件ID","arguments":{...}}。
+                    不需要调用时只输出 {"kind":"answer"}。不要输出任何其他内容。
+                    """));
+            String plan = complete(planning);
+            String json = extractJson(plan);
+            if (json == null) {
+                return;
+            }
+            Map<String, Object> parsed = objectMapper.readValue(json,
+                    new TypeReference<Map<String, Object>>() {
+                    });
+            String kind = String.valueOf(parsed.getOrDefault("kind", "answer"));
+            String target = String.valueOf(parsed.getOrDefault("target", ""));
+            Map<String, Object> arguments = castMap(parsed.get("arguments"));
+            if ("plugin".equals(kind) && preparation.pluginIds().contains(target)) {
+                var result = pluginService.invoke(tenantId, target, arguments);
+                preparation.messages().add(ModelMessage.system(
+                        "插件 " + target + " 的执行结果：\n" + result.content()));
+            } else if ("tool".equals(kind) && !target.isBlank()) {
+                callAutoTool(tenantId, preparation, target, arguments);
+            }
+        } catch (Exception ex) {
+            // 规划失败时退回普通回答，不向用户暴露内部错误
+        }
+    }
+
+    private void callAutoTool(String tenantId, Preparation preparation, String toolName,
+                              Map<String, Object> arguments) {
+        for (McpServerEntity server : mcpServerRepository.findByTenantIdOrderByCreatedAtDesc(tenantId)) {
+            if (!preparation.serverIds().contains(server.getId()) || !server.isEnabled()) {
+                continue;
+            }
+            boolean matched = readTools(server.getTools()).stream()
+                    .anyMatch(tool -> tool.name().equals(toolName));
+            if (!matched) {
+                continue;
+            }
+            try {
+                String result = mcpService.callTool(tenantId, server.getId(), toolName, arguments).content();
+                preparation.messages().add(ModelMessage.system(
+                        "工具 " + toolName + " 的执行结果：\n" + result));
+            } catch (Exception ex) {
+                preparation.messages().add(ModelMessage.system(
+                        "工具 " + toolName + " 调用失败：" + ex.getMessage()));
+            }
+            return;
+        }
+    }
+
+    private String complete(List<ModelMessage> messages) {
+        StringBuilder answer = new StringBuilder();
+        chatModel.stream(messages, answer::append);
+        return answer.toString();
+    }
+
+    private static String extractJson(String text) {
+        if (text == null) {
+            return null;
+        }
+        int start = text.indexOf('{');
+        int end = text.lastIndexOf('}');
+        return start >= 0 && end > start ? text.substring(start, end + 1) : null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> castMap(Object value) {
+        return value instanceof Map<?, ?> map ? (Map<String, Object>) map : Map.of();
+    }
+
+    /** 读取应用变量配置，统一转成字符串，供提示词模板替换。 */
+    private static Map<String, String> readVariables(Object value) {
+        Map<String, String> result = new LinkedHashMap<>();
+        if (value instanceof Map<?, ?> map) {
+            map.forEach((key, item) -> {
+                if (key != null && item != null) {
+                    result.put(String.valueOf(key), String.valueOf(item));
+                }
+            });
+        }
+        return result;
+    }
+
+    private static final Pattern VARIABLE = Pattern.compile("\\{\\{\\s*([A-Za-z0-9_.\\-]+)\\s*}}");
+
+    private static String renderVariables(String template, Map<String, String> variables) {
+        if (template == null || template.isEmpty() || variables.isEmpty()) {
+            return template == null ? "" : template;
+        }
+        Matcher matcher = VARIABLE.matcher(template);
+        StringBuilder result = new StringBuilder();
+        while (matcher.find()) {
+            String value = variables.getOrDefault(matcher.group(1), matcher.group());
+            matcher.appendReplacement(result, Matcher.quoteReplacement(value));
+        }
+        matcher.appendTail(result);
+        return result.toString();
+    }
+
+    /** 把本轮上传的文件解析成文本注入上下文，避免先入库再对话的两步操作。 */
+    private String describeFiles(String tenantId, List<String> fileIds) {
+        StringBuilder sb = new StringBuilder();
+        int total = 0;
+        for (String fileId : fileIds) {
+            if (total > 12000) {
+                sb.append("（后续文件已省略）\n");
+                break;
+            }
+            FileEntity file = fileRepository.findByIdAndTenantId(fileId, tenantId).orElse(null);
+            if (file == null) {
+                continue;
+            }
+            try {
+                byte[] bytes = objectStorage.get(tenantId, file.getObjectKey());
+                String content = TextExtractor.extract(file.getFilename(), file.getContentType(), bytes);
+                String truncated = content.length() > 5000 ? content.substring(0, 5000) + "..." : content;
+                total += truncated.length();
+                sb.append("【").append(file.getFilename()).append("】\n").append(truncated).append("\n\n");
+            } catch (Exception ex) {
+                sb.append("【").append(file.getFilename()).append("】解析失败：")
+                        .append(ex.getMessage()).append('\n');
+            }
+        }
+        return sb.toString();
     }
 
     private String describeSkills(List<SkillEntity> skills) {

@@ -86,7 +86,8 @@ public class PublicShareController {
         String tenantId = resolved.share().getTenantId();
         String shareId = resolved.share().getId();
 
-        AgentChatRequest agentRequest = new AgentChatRequest(request.message(), request.history(), null);
+        AgentChatRequest agentRequest = new AgentChatRequest(request.message(), request.history(), null,
+                null, null);
         SseEmitter emitter = new SseEmitter(0L);
         AgentChatService.Preparation preparation =
                 agentChatService.prepare(tenantId, resolved.app().getId(), agentRequest);

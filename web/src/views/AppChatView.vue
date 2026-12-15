@@ -49,6 +49,12 @@
       </div>
 
       <div class="composer">
+        <div v-if="variableKeys.length" class="variables">
+          <label v-for="key in variableKeys" :key="key" class="var-field">
+            <span class="muted">{{ key }}</span>
+            <input v-model="variableValues[key]" class="input" :placeholder="defaultVariables[key]" />
+          </label>
+        </div>
         <div class="kb-picker">
           <label v-for="kb in kbList" :key="kb.id" class="kb-check">
             <input v-model="selectedKbIds" type="checkbox" :value="kb.id" />
@@ -68,15 +74,24 @@
             {{ streaming ? '生成中…' : '发送' }}
           </button>
         </div>
+        <div class="file-row">
+          <input ref="fileInput" type="file" multiple class="input file-input" @change="onFileChange" />
+          <span v-if="uploadingFiles" class="muted">上传中…</span>
+          <span v-for="file in uploadedFiles" :key="file.fileId" class="tag tag-ok">
+            {{ file.name }}
+            <button class="remove-file" type="button" @click="removeFile(file.fileId)">×</button>
+          </span>
+          <span v-if="uploadedFiles.length" class="muted">文件内容会随下一条消息一起发送</span>
+        </div>
       </div>
     </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { ApiRequestError, get, getToken } from '@/api/client'
+import { ApiRequestError, get, getToken, uploadFile } from '@/api/client'
 import { appCompletionUrl, studioApi } from '@/api/studio'
 import { streamChat } from '@/api/sse'
 import type { Citation, KbView, StudioApp } from '@/api/types'
@@ -102,6 +117,14 @@ const error = ref('')
 const messageBox = ref<HTMLElement | null>(null)
 
 const openingMessage = computed(() => String(app.value?.config?.openingMessage || ''))
+const defaultVariables = computed<Record<string, string>>(
+  () => (app.value?.config?.variables as Record<string, string>) || {}
+)
+const variableKeys = computed(() => Object.keys(defaultVariables.value))
+const variableValues = reactive<Record<string, string>>({})
+const uploadedFiles = ref<{ fileId: string; name: string }[]>([])
+const uploadingFiles = ref(false)
+const fileInput = ref<HTMLInputElement | null>(null)
 
 onMounted(async () => {
   try {
@@ -109,6 +132,9 @@ onMounted(async () => {
     const configured = app.value.config?.knowledgeBaseIds
     if (Array.isArray(configured)) {
       selectedKbIds.value = configured.map((item) => String(item))
+    }
+    for (const [key, value] of Object.entries(defaultVariables.value)) {
+      variableValues[key] = String(value ?? '')
     }
   } catch (ex) {
     error.value = ex instanceof ApiRequestError ? ex.message : '加载应用失败'
@@ -119,6 +145,33 @@ onMounted(async () => {
     kbList.value = []
   }
 })
+
+async function onFileChange(event: Event) {
+  const target = event.target as HTMLInputElement
+  const files = Array.from(target.files || [])
+  if (!files.length) {
+    return
+  }
+  uploadingFiles.value = true
+  error.value = ''
+  try {
+    for (const file of files) {
+      const uploaded = await uploadFile(file)
+      uploadedFiles.value = [...uploadedFiles.value, { fileId: uploaded.fileId, name: uploaded.filename }]
+    }
+  } catch (ex) {
+    error.value = ex instanceof ApiRequestError ? ex.message : '文件上传失败'
+  } finally {
+    uploadingFiles.value = false
+    if (fileInput.value) {
+      fileInput.value.value = ''
+    }
+  }
+}
+
+function removeFile(fileId: string) {
+  uploadedFiles.value = uploadedFiles.value.filter((item) => item.fileId !== fileId)
+}
 
 watch(messages, () => scrollToBottom(), { deep: true })
 
@@ -141,7 +194,9 @@ async function send() {
       {
         message: text,
         history: messages.value.slice(0, -1).map((item) => ({ role: item.role, content: item.content })),
-        knowledgeBaseIds: selectedKbIds.value
+        knowledgeBaseIds: selectedKbIds.value,
+        variables: { ...variableValues },
+        fileIds: uploadedFiles.value.map((item) => item.fileId)
       },
       getToken(),
       {
@@ -172,6 +227,7 @@ async function send() {
   } finally {
     streaming.value = false
     pendingText.value = ''
+    uploadedFiles.value = []
   }
 }
 
@@ -345,6 +401,49 @@ function scrollToBottom() {
   gap: 12px;
   margin-bottom: 10px;
   font-size: 13px;
+}
+
+.variables {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.var-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.var-field .input {
+  height: 30px;
+  max-width: 180px;
+  font-size: 12px;
+}
+
+.file-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.file-input {
+  max-width: 260px;
+  height: 30px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.remove-file {
+  border: none;
+  background: transparent;
+  color: inherit;
+  padding: 0 0 0 4px;
+  cursor: pointer;
 }
 
 .kb-check {

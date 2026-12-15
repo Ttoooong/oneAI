@@ -169,7 +169,9 @@ public final class StudioDtos {
     public record AgentChatRequest(
             @NotBlank @Size(max = 20000) String message,
             List<AgentChatMessage> history,
-            List<String> knowledgeBaseIds) {
+            List<String> knowledgeBaseIds,
+            Map<String, String> variables,
+            List<String> fileIds) {
     }
 
     public record McpToolView(String name, String description, Map<String, Object> inputSchema) {
