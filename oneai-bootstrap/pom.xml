@@ -42,6 +42,10 @@
     </dependency>
     <dependency>
       <groupId>com.oneai</groupId>
+      <artifactId>oneai-model-gateway</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.oneai</groupId>
       <artifactId>oneai-common</artifactId>
     </dependency>
 

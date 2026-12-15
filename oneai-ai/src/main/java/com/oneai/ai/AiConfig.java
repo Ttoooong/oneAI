@@ -40,6 +40,14 @@ public class AiConfig {
         return new FakeEmbeddingModel(dimension);
     }
 
+    /** 按供应商协议动态构建模型，供模型网关路由使用。 */
+    @Bean
+    public ProviderChatModelFactory providerChatModelFactory(
+            ObjectMapper objectMapper,
+            @Value("${oneai.ai.fake.chunk-size:8}") int chunkSize) {
+        return new ProviderChatModelFactory(objectMapper, chunkSize);
+    }
+
     @Bean
     @ConditionalOnProperty(name = "oneai.ai.provider", havingValue = "openai")
     public ChatModel openAiChatModel(

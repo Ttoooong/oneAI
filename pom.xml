@@ -16,6 +16,7 @@
     <module>oneai-contract</module>
     <module>oneai-dal</module>
     <module>oneai-ai</module>
+    <module>oneai-model-gateway</module>
     <module>oneai-kb</module>
     <module>oneai-chat</module>
     <module>oneai-studio</module>
@@ -91,6 +92,11 @@
       <dependency>
         <groupId>com.oneai</groupId>
         <artifactId>oneai-ai</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.oneai</groupId>
+        <artifactId>oneai-model-gateway</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

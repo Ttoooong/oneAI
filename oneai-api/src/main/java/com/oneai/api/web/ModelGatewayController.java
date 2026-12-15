@@ -3,12 +3,17 @@ package com.oneai.api.web;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.oneai.account.ApiKeyService;
-import com.oneai.ai.ChatModel;
 import com.oneai.ai.EmbeddingModel;
 import com.oneai.ai.ModelMessage;
 import com.oneai.ai.TokenCounter;
+import com.oneai.contract.model.ModelDtos.RouteView;
 import com.oneai.dal.entity.UsageRecordEntity;
 import com.oneai.dal.repo.UsageRecordRepository;
+import com.oneai.gateway.ChatExecution;
+import com.oneai.gateway.GatewayChatService;
+import com.oneai.gateway.GatewayClientClosedException;
+import com.oneai.gateway.ModelCatalogService;
+import com.oneai.gateway.UpstreamUnavailableException;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -18,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -35,78 +41,98 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>与平台内部 API 的区别：这里用 {@code oai_} 开放 Key 鉴权（不走 JWT 过滤器），
  * 请求/响应/流式事件严格遵循 OpenAI 协议，方便任何 OpenAI SDK 直接接入。
  *
- * <p>当前切片只做单模型直通；多供应商路由、熔断与配额在 M2 后续切片接入。
+ * <p>模型解析顺序：租户路由别名 → 默认模型。路由命中时按优先级/权重降级，并带熔断保护。
  */
 @RestController
 public class ModelGatewayController {
 
     private static final String OBJECT_CHUNK = "chat.completion.chunk";
     private static final String OBJECT_COMPLETION = "chat.completion";
+    private static final String HEADER_MODEL = "X-OneAI-Model";
 
-    private final ChatModel chatModel;
     private final EmbeddingModel embeddingModel;
     private final ApiKeyService apiKeyService;
     private final UsageRecordRepository usageRepository;
     private final ObjectMapper objectMapper;
     private final com.oneai.api.security.GatewayRateLimiter rateLimiter;
+    private final GatewayChatService gatewayChatService;
+    private final ModelCatalogService modelCatalogService;
 
-    public ModelGatewayController(ChatModel chatModel, EmbeddingModel embeddingModel,
+    public ModelGatewayController(EmbeddingModel embeddingModel,
                                   ApiKeyService apiKeyService, UsageRecordRepository usageRepository,
                                   ObjectMapper objectMapper,
-                                  com.oneai.api.security.GatewayRateLimiter rateLimiter) {
-        this.chatModel = chatModel;
+                                  com.oneai.api.security.GatewayRateLimiter rateLimiter,
+                                  GatewayChatService gatewayChatService,
+                                  ModelCatalogService modelCatalogService) {
         this.embeddingModel = embeddingModel;
         this.apiKeyService = apiKeyService;
         this.usageRepository = usageRepository;
         this.objectMapper = objectMapper;
         this.rateLimiter = rateLimiter;
+        this.gatewayChatService = gatewayChatService;
+        this.modelCatalogService = modelCatalogService;
     }
 
     @PostMapping("/v1/chat/completions")
     public Object chatCompletions(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
             @RequestBody ChatCompletionRequest request,
-            jakarta.servlet.http.HttpServletResponse response) throws IOException {
+            jakarta.servlet.http.HttpServletResponse httpResponse) throws IOException {
         String tenantId = requireTenant(authorization);
         checkRateLimit(tenantId);
         List<ModelMessage> messages = toMessages(request);
         if (messages.isEmpty()) {
             throw new GatewayException(HttpStatus.BAD_REQUEST, "messages 不能为空", "invalid_request_error");
         }
-        String model = chatModel.name();
         String id = "chatcmpl-" + UUID.randomUUID().toString().replace("-", "");
         long created = Instant.now().getEpochSecond();
-        int promptTokens = messages.stream().mapToInt(m -> TokenCounter.estimate(m.content())).sum();
 
         if (Boolean.TRUE.equals(request.stream())) {
             // 直接写响应流：ResponseEntity 包裹 StreamingResponseBody 不会被流式处理器接管。
             // 这里阻塞一个容器线程直到上游结束；M2 后续切片会切到异步写。
-            response.setStatus(HttpStatus.OK.value());
-            response.setContentType("text/event-stream;charset=UTF-8");
-            response.setHeader(HttpHeaders.CACHE_CONTROL, "no-cache");
-            streamCompletion(response.getOutputStream(), id, created, model, tenantId, messages,
-                    promptTokens);
+            httpResponse.setStatus(HttpStatus.OK.value());
+            httpResponse.setContentType("text/event-stream;charset=UTF-8");
+            httpResponse.setHeader(HttpHeaders.CACHE_CONTROL, "no-cache");
+            OutputStream output = httpResponse.getOutputStream();
+            AtomicReference<String> modelRef = new AtomicReference<>("unknown");
+            ChatExecution execution;
+            try {
+                execution = gatewayChatService.chat(tenantId, request.model(), messages,
+                        model -> {
+                            modelRef.set(model);
+                            httpResponse.setHeader(HEADER_MODEL, model);
+                        },
+                        delta -> writeDelta(output, id, created, modelRef.get(), delta));
+            } catch (GatewayClientClosedException ex) {
+                return null;
+            }
+            writeFrame(output, chunk(id, created, execution.model(), null, "stop"));
+            writeRaw(output, "data: [DONE]\n\n");
+            output.flush();
+            recordUsage(tenantId, "CHAT", execution.model(), execution.promptTokens(),
+                    execution.completionTokens());
             return null;
         }
 
-        StringBuilder answer = new StringBuilder();
-        chatModel.stream(messages, answer::append);
-        String content = answer.toString();
-        int completionTokens = TokenCounter.estimate(content);
-        recordUsage(tenantId, "CHAT", model, promptTokens, completionTokens);
+        ChatExecution execution = gatewayChatService.chat(tenantId, request.model(), messages,
+                ignored -> {
+                });
+        httpResponse.setHeader(HEADER_MODEL, execution.model());
+        recordUsage(tenantId, "CHAT", execution.model(), execution.promptTokens(),
+                execution.completionTokens());
 
         Map<String, Object> choice = new LinkedHashMap<>();
         choice.put("index", 0);
-        choice.put("message", Map.of("role", "assistant", "content", content));
+        choice.put("message", Map.of("role", "assistant", "content", execution.content()));
         choice.put("finish_reason", "stop");
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("id", id);
         payload.put("object", OBJECT_COMPLETION);
         payload.put("created", created);
-        payload.put("model", model);
+        payload.put("model", execution.model());
         payload.put("choices", List.of(choice));
-        payload.put("usage", usage(promptTokens, completionTokens));
+        payload.put("usage", usage(execution.promptTokens(), execution.completionTokens()));
         return payload;
     }
 
@@ -141,34 +167,35 @@ public class ModelGatewayController {
         return payload;
     }
 
+    /** 模型列表：默认模型 + 当前租户配置的路由别名。 */
     @GetMapping("/v1/models")
     public Map<String, Object> models(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
-        requireTenant(authorization);
-        Map<String, Object> item = new LinkedHashMap<>();
-        item.put("id", chatModel.name());
-        item.put("object", "model");
-        item.put("owned_by", "oneai");
-        return Map.of("object", "list", "data", List.of(item));
+        String tenantId = requireTenant(authorization);
+        List<Map<String, Object>> items = new ArrayList<>();
+        items.add(modelItem(gatewayChatService.defaultModelName()));
+        for (RouteView route : modelCatalogService.listRoutes(tenantId)) {
+            if (route.enabled()) {
+                items.add(modelItem(route.alias()));
+            }
+        }
+        return Map.of("object", "list", "data", items);
     }
 
-    /** 逐块写出 OpenAI 流式帧；结束时写 {@code data: [DONE]} 哨兵。 */
-    private void streamCompletion(OutputStream output, String id, long created, String model,
-                                  String tenantId, List<ModelMessage> messages, int promptTokens)
-            throws IOException {
-        StringBuilder answer = new StringBuilder();
-        chatModel.stream(messages, delta -> {
-            answer.append(delta);
-            try {
-                writeFrame(output, chunk(id, created, model, delta, null));
-            } catch (IOException ex) {
-                throw new IllegalStateException("客户端已断开", ex);
-            }
-        });
-        writeFrame(output, chunk(id, created, model, null, "stop"));
-        writeRaw(output, "data: [DONE]\n\n");
-        output.flush();
-        recordUsage(tenantId, "CHAT", model, promptTokens, TokenCounter.estimate(answer.toString()));
+    private Map<String, Object> modelItem(String id) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", id);
+        item.put("object", "model");
+        item.put("owned_by", "oneai");
+        return item;
+    }
+
+    private void writeDelta(OutputStream output, String id, long created, String model, String delta) {
+        try {
+            writeFrame(output, chunk(id, created, model, delta, null));
+        } catch (IOException ex) {
+            throw new GatewayClientClosedException(ex);
+        }
     }
 
     private Map<String, Object> chunk(String id, long created, String model, String content,
@@ -278,6 +305,16 @@ public class ModelGatewayController {
         usage.put("completion_tokens", completionTokens);
         usage.put("total_tokens", promptTokens + completionTokens);
         return usage;
+    }
+
+    @ExceptionHandler(UpstreamUnavailableException.class)
+    public ResponseEntity<Map<String, Object>> handleUpstream(UpstreamUnavailableException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("error", Map.of(
+                        "message", ex.getMessage(),
+                        "type", "upstream_error",
+                        "code", HttpStatus.BAD_GATEWAY.value())));
     }
 
     @ExceptionHandler(GatewayException.class)
