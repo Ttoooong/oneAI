@@ -5,8 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.oneai.account.ApiKeyService;
 import com.oneai.account.AuditService;
 import com.oneai.account.AuthenticatedUser;
-import com.oneai.ai.EmbeddingModel;
-import com.oneai.ai.ModelMessage;
+import com.oneai.ai.EmbeddingModel;import com.oneai.ai.ModelMessage;
 import com.oneai.ai.TokenCounter;
 import com.oneai.contract.model.ModelDtos.RouteView;
 import com.oneai.gateway.ChatExecution;
@@ -61,6 +60,7 @@ public class ModelGatewayController {
     private final com.oneai.api.security.GatewayRateLimiter rateLimiter;
     private final GatewayChatService gatewayChatService;
     private final ModelCatalogService modelCatalogService;
+    private final com.oneai.api.metrics.GatewayMetrics metrics;
 
     public ModelGatewayController(EmbeddingModel embeddingModel,
                                   ApiKeyService apiKeyService, GatewayUsageRecorder usageRecorder,
@@ -68,7 +68,8 @@ public class ModelGatewayController {
                                   ObjectMapper objectMapper,
                                   com.oneai.api.security.GatewayRateLimiter rateLimiter,
                                   GatewayChatService gatewayChatService,
-                                  ModelCatalogService modelCatalogService) {
+                                  ModelCatalogService modelCatalogService,
+                                  com.oneai.api.metrics.GatewayMetrics metrics) {
         this.embeddingModel = embeddingModel;
         this.apiKeyService = apiKeyService;
         this.usageRecorder = usageRecorder;
@@ -77,6 +78,7 @@ public class ModelGatewayController {
         this.rateLimiter = rateLimiter;
         this.gatewayChatService = gatewayChatService;
         this.modelCatalogService = modelCatalogService;
+        this.metrics = metrics;
     }
 
     @PostMapping("/v1/chat/completions")
@@ -121,6 +123,7 @@ public class ModelGatewayController {
             output.flush();
             usageRecorder.recordChat(tenantId, user.userId(), execution, requestId);
             auditChat(tenantId, user.userId(), execution, requestId);
+            metrics.chat(execution.model(), execution.routed());
             return null;
         }
 
@@ -131,6 +134,7 @@ public class ModelGatewayController {
         httpResponse.setHeader(HEADER_MODEL, execution.model());
         usageRecorder.recordChat(tenantId, user.userId(), execution, requestId);
         auditChat(tenantId, user.userId(), execution, requestId);
+        metrics.chat(execution.model(), execution.routed());
 
         Map<String, Object> choice = new LinkedHashMap<>();
         choice.put("index", 0);
@@ -167,6 +171,7 @@ public class ModelGatewayController {
         httpResponse.setHeader(HEADER_MODEL, model);
         int promptTokens = inputs.stream().mapToInt(TokenCounter::estimate).sum();
         usageRecorder.recordEmbedding(tenantId, user.userId(), model, promptTokens, true, requestId);
+        metrics.embedding(model);
         auditService.record(tenantId, user.userId(), "gateway.embedding", "model", model, requestId,
                 Map.of("promptTokens", promptTokens, "inputs", inputs.size()));
 
@@ -327,6 +332,7 @@ public class ModelGatewayController {
 
     @ExceptionHandler(UpstreamUnavailableException.class)
     public ResponseEntity<Map<String, Object>> handleUpstream(UpstreamUnavailableException ex) {
+        metrics.error("upstream");
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of("error", Map.of(
@@ -337,6 +343,7 @@ public class ModelGatewayController {
 
     @ExceptionHandler(GatewayException.class)
     public ResponseEntity<Map<String, Object>> handleGateway(GatewayException ex) {
+        metrics.error(ex.type());
         ResponseEntity.BodyBuilder builder = ResponseEntity.status(ex.status())
                 .contentType(MediaType.APPLICATION_JSON);
         if (ex.retryAfterSeconds() > 0) {

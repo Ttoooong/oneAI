@@ -54,6 +54,7 @@ public class ModelCatalogController {
     @PostMapping("/providers")
     public ApiResult<ProviderView> createProvider(@Valid @RequestBody CreateProviderRequest body,
                                                   HttpServletRequest request) {
+        AuthContext.requireAdmin();
         ProviderView view = catalogService.createProvider(AuthContext.tenantId(), body);
         audit("model.provider.create", "model_provider", view.id(), request,
                 Map.of("name", view.name(), "protocol", view.protocol()));
@@ -64,6 +65,7 @@ public class ModelCatalogController {
     public ApiResult<ProviderView> updateProvider(@PathVariable String providerId,
                                                   @RequestBody UpdateProviderRequest body,
                                                   HttpServletRequest request) {
+        AuthContext.requireAdmin();
         ProviderView view = catalogService.updateProvider(AuthContext.tenantId(), providerId, body);
         audit("model.provider.update", "model_provider", providerId, request,
                 Map.of("name", view.name(), "enabled", view.enabled()));
@@ -73,6 +75,7 @@ public class ModelCatalogController {
     @DeleteMapping("/providers/{providerId}")
     public ApiResult<Void> deleteProvider(@PathVariable String providerId,
                                           HttpServletRequest request) {
+        AuthContext.requireAdmin();
         catalogService.deleteProvider(AuthContext.tenantId(), providerId);
         audit("model.provider.delete", "model_provider", providerId, request, Map.of());
         return ApiResult.ok(RequestIds.of(request), null);
@@ -87,6 +90,7 @@ public class ModelCatalogController {
     @PostMapping("/definitions")
     public ApiResult<DefinitionView> createDefinition(
             @Valid @RequestBody CreateDefinitionRequest body, HttpServletRequest request) {
+        AuthContext.requireAdmin();
         DefinitionView view = catalogService.createDefinition(AuthContext.tenantId(), body);
         audit("model.definition.create", "model_definition", view.id(), request,
                 Map.of("modelKey", view.modelKey(), "capability", view.capability()));
@@ -96,6 +100,7 @@ public class ModelCatalogController {
     @DeleteMapping("/definitions/{definitionId}")
     public ApiResult<Void> deleteDefinition(@PathVariable String definitionId,
                                             HttpServletRequest request) {
+        AuthContext.requireAdmin();
         catalogService.deleteDefinition(AuthContext.tenantId(), definitionId);
         audit("model.definition.delete", "model_definition", definitionId, request, Map.of());
         return ApiResult.ok(RequestIds.of(request), null);
@@ -109,6 +114,7 @@ public class ModelCatalogController {
     @PostMapping("/routes")
     public ApiResult<RouteView> createRoute(@Valid @RequestBody CreateRouteRequest body,
                                             HttpServletRequest request) {
+        AuthContext.requireAdmin();
         RouteView view = catalogService.createRoute(AuthContext.tenantId(), body);
         audit("model.route.create", "model_route", view.id(), request,
                 Map.of("alias", view.alias(), "strategy", view.strategy()));
@@ -119,6 +125,7 @@ public class ModelCatalogController {
     public ApiResult<RouteView> updateRoute(@PathVariable String routeId,
                                             @RequestBody CreateRouteRequest body,
                                             HttpServletRequest request) {
+        AuthContext.requireAdmin();
         RouteView view = catalogService.updateRoute(AuthContext.tenantId(), routeId, body);
         audit("model.route.update", "model_route", routeId, request,
                 Map.of("alias", view.alias(), "enabled", view.enabled()));
@@ -127,6 +134,7 @@ public class ModelCatalogController {
 
     @DeleteMapping("/routes/{routeId}")
     public ApiResult<Void> deleteRoute(@PathVariable String routeId, HttpServletRequest request) {
+        AuthContext.requireAdmin();
         catalogService.deleteRoute(AuthContext.tenantId(), routeId);
         audit("model.route.delete", "model_route", routeId, request, Map.of());
         return ApiResult.ok(RequestIds.of(request), null);

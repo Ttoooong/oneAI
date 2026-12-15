@@ -45,6 +45,7 @@ public class McpController {
     @PostMapping("/servers")
     public ApiResult<McpServerView> create(@Valid @RequestBody CreateMcpServerRequest request,
                                            HttpServletRequest servletRequest) {
+        AuthContext.requireAdmin();
         McpServerView view = mcpService.create(AuthContext.tenantId(), request);
         auditService.record(AuthContext.tenantId(), AuthContext.userId(), "mcp.create", "mcp_server",
                 view.id(), RequestIds.of(servletRequest),
@@ -82,6 +83,7 @@ public class McpController {
 
     @DeleteMapping("/servers/{serverId}")
     public ApiResult<Void> delete(@PathVariable String serverId, HttpServletRequest servletRequest) {
+        AuthContext.requireAdmin();
         mcpService.delete(AuthContext.tenantId(), serverId);
         auditService.record(AuthContext.tenantId(), AuthContext.userId(), "mcp.delete", "mcp_server",
                 serverId, RequestIds.of(servletRequest), Map.of());

@@ -2,7 +2,7 @@
 
 多租户知识库增强对话平台：知识库 RAG、可视化工作流、Agent 编排、MCP 工具与技能中心，全部自研实现。
 
-后端 Java 17 + Spring Boot 3.3，前端 Vue 3 + Vite SSR，向量库 Milvus，关系库 MySQL。
+后端 Java 21 + Spring Boot 3.5 + Spring AI 1.1.8，前端 Vue 3 + Vite SPA，向量库 Milvus，关系库 MySQL，图谱可选 Neo4j。
 
 > 本项目为独立实现（clean room）。功能设计参考了同类产品的信息架构，但代码、数据模型、接口协议与界面均为原创，不包含任何第三方项目的源码。
 
@@ -46,6 +46,17 @@
 - **Skills Hub**：技能沉淀与在线试运行，首次访问内置三个技能
 - **API Key 与用量**：`oai_` 前缀开放密钥，按租户统计 token 与调用次数
 
+### 模型网关与平台治理
+
+- **OpenAI 兼容网关**：`/v1/chat/completions`（流式）、`/v1/embeddings`、`/v1/models`，任何 OpenAI SDK 可直接接入
+- **模型目录与路由**：供应商（openai / minimax / spring-ai / fake）× 模型定义 × 路由别名，支持优先级 / 权重降级与失败率熔断（半开探测）
+- **凭据安全**：供应商密钥与 MCP 请求头 AES-256-GCM 加密存储，接口只回显是否已配置
+- **真实用量计费**：优先使用上游 usage，缺失时本地估算并标记；按每百万 token 价格换算成本
+- **审计追踪**：`X-OneAI-Request-Id` 贯穿请求，密钥 / 模型配置 / 技能发布 / 网关调用全部留痕
+- **工具治理**：技能版本发布（提示词快照）、MCP 健康检查与聚合工具目录、TOOL / SKILL 维度每分钟配额
+- **知识图谱**：规则抽取实体关系，默认落关系库，可切 Neo4j；图谱增强检索按实体命中 + 多跳扩展回取原文
+- **可观测**：Micrometer 指标 `oneai.gateway.chat / embedding / errors`，`/actuator` 暴露
+
 ---
 
 ## 架构
@@ -54,18 +65,20 @@
 api  ──> studio / chat / kb / account ──> dal / ai ──> contract ──> common
 ```
 
-10 个 Maven 模块：
+12 个 Maven 模块：
 
 | 模块 | 职责 |
 |---|---|
 | `oneai-common` | 统一响应、错误类型、全局异常、请求追踪、SSE 协议 |
 | `oneai-contract` | 对外 DTO，不依赖任何实现模块 |
 | `oneai-dal` | JPA 实体与仓储、对象存储抽象 |
-| `oneai-ai` | 模型抽象与实现（MiniMax / OpenAI / Fake） |
+| `oneai-ai` | 模型端口与适配（Spring AI / OpenAI 兼容 / MiniMax / Fake）、ReAct 运行时、工具注册 |
+| `oneai-model-gateway` | 供应商目录、路由熔断、凭据加密、用量计费 |
+| `oneai-graph` | 图谱抽取、GraphStore 端口（JDBC / 内存 / Neo4j）、图谱增强检索 |
 | `oneai-kb` | 知识库、解析、分块、检索、向量库适配 |
 | `oneai-chat` | 会话与流式对话 |
 | `oneai-studio` | 应用、工作流引擎、Agent 对话、MCP 客户端、技能、概览 |
-| `oneai-account` | 注册登录、JWT、API Key、用量 |
+| `oneai-account` | 注册登录、JWT、API Key、用量、计费汇总、审计 |
 | `oneai-api` | REST 控制器、鉴权过滤器、内置 MCP 端点 |
 | `oneai-bootstrap` | 启动类、配置、集成测试 |
 
@@ -148,7 +161,7 @@ node server/entry.js      # SSR 服务，端口 5173
 
 | 配置 | 默认值 | 说明 |
 |---|---|---|
-| `oneai.ai.provider` | `minimax` | `minimax` / `openai` / `fake` |
+| `oneai.ai.provider` | `fake` | `fake` / `openai` / `minimax` / `spring-ai` |
 | `oneai.ai.minimax.base-url` | `https://api.minimaxi.com/v1` | 兼容 OpenAI 协议的对话端点 |
 | `oneai.ai.minimax.chat-model` | `MiniMax-M3` | 对话模型 |
 | `oneai.ai.minimax.embedding-model` | `embo-01` | 向量模型（1536 维） |
@@ -158,8 +171,13 @@ node server/entry.js      # SSR 服务，端口 5173
 | `oneai.storage.type` | `local` | 对象存储类型 |
 | `oneai.storage.local.root` | `./data/files` | 本地存储根目录 |
 | `oneai.kb.chunk.max-chars` | `600` | 默认分块大小 |
+| `oneai.security.master-key` | 开发默认值 | 供应商凭据与 MCP 请求头加密主密钥，生产必须改 |
+| `oneai.gateway.circuit.min-samples` | `5` | 触发熔断的最小样本数 |
+| `oneai.gateway.circuit.open-seconds` | `30` | 熔断打开时长，超时后放行一次半开探测 |
+| `oneai.graph.store` | `jdbc` | `jdbc` / `memory` / `neo4j` |
+| `oneai.graph.neo4j.url` | `http://localhost:7474` | Neo4j HTTP 事务接口地址 |
 
-常用环境变量：`ONEAI_DB_URL`、`ONEAI_DB_USER`、`ONEAI_DB_PASSWORD`、`ONEAI_MILVUS_URL`、`ONEAI_MINIMAX_API_KEY`、`ONEAI_JWT_SECRET`。
+常用环境变量：`ONEAI_DB_URL`、`ONEAI_DB_USER`、`ONEAI_DB_PASSWORD`、`ONEAI_MILVUS_URL`、`ONEAI_MINIMAX_API_KEY`、`ONEAI_JWT_SECRET`、`ONEAI_MASTER_KEY`、`ONEAI_GRAPH_STORE`。
 
 ---
 
@@ -176,9 +194,13 @@ node server/entry.js      # SSR 服务，端口 5173
 | 认证 | `POST /api/v1/auth/register`、`POST /api/v1/auth/login`、`GET /api/v1/me` |
 | 知识库 | `GET/POST /api/v1/knowledge-bases`、`PUT/DELETE /{kbId}`、`POST /{kbId}/documents/{text,file,link}`、`POST /{kbId}/search`、分块与成员子资源 |
 | 应用与工作流 | `GET/POST /api/v1/studio/apps`、`POST /{appId}/workflow/run`、`GET /{appId}/runs`、`POST /{appId}/completions`（SSE） |
-| MCP | `GET/POST /api/v1/studio/mcp/servers`、`POST /{id}/refresh`、`POST /{id}/tools/call` |
-| 技能 | `GET/POST /api/v1/studio/skills`、`POST /{skillId}/run` |
-| 开放接口 | `GET /api/v1/usage`、`POST /api/v1/api-keys` |
+| MCP | `GET/POST /api/v1/studio/mcp/servers`、`POST /{id}/refresh`、`POST /api/v1/studio/mcp/health`、`GET /api/v1/studio/mcp/aggregate/tools`、`POST /{id}/tools/call` |
+| 技能 | `GET/POST /api/v1/studio/skills`、`POST /{skillId}/run`、`POST /{skillId}/publish`、`GET /{skillId}/versions` |
+| 工具配额 | `GET/POST /api/v1/studio/quotas`、`DELETE /{policyId}` |
+| 模型网关 | `POST /v1/chat/completions`、`POST /v1/embeddings`、`GET /v1/models`（`oai_` Key 鉴权） |
+| 模型目录 | `GET /api/v1/models/catalog`、`/providers`、`/definitions`、`/routes` 增删改查 |
+| 知识图谱 | `GET /api/v1/knowledge-bases/{kbId}/graph`、`/stats`、`POST /{kbId}/graph/ingest`、`POST /{kbId}/graph/search` |
+| 治理 | `GET /api/v1/usage`、`GET /api/v1/billing/summary`、`GET /api/v1/audit`、`POST /api/v1/api-keys` |
 
 鉴权：`Authorization: Bearer <JWT 或 oai_ 开头的 API Key>`。
 

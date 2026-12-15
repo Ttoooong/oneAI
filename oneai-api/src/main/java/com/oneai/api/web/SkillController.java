@@ -65,6 +65,7 @@ public class SkillController {
 
     @DeleteMapping("/{skillId}")
     public ApiResult<Void> delete(@PathVariable String skillId, HttpServletRequest servletRequest) {
+        AuthContext.requireAdmin();
         skillService.delete(AuthContext.tenantId(), skillId);
         auditService.record(AuthContext.tenantId(), AuthContext.userId(), "skill.delete", "skill",
                 skillId, RequestIds.of(servletRequest), Map.of());
@@ -75,6 +76,7 @@ public class SkillController {
     public ApiResult<SkillVersionView> publish(@PathVariable String skillId,
                                                @RequestBody(required = false) PublishSkillRequest request,
                                                HttpServletRequest servletRequest) {
+        AuthContext.requireAdmin();
         String changelog = request == null ? null : request.changelog();
         SkillVersionView version = skillService.publish(AuthContext.tenantId(),
                 AuthContext.userId(), skillId, changelog);

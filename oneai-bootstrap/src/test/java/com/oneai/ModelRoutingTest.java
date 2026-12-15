@@ -63,6 +63,19 @@ class ModelRoutingTest {
         assertThat(new java.math.BigDecimal(String.valueOf(summary.get("totalCost"))))
                 .isGreaterThan(java.math.BigDecimal.ZERO);
 
+        ResponseEntity<Map> billing = rest.exchange("/api/v1/billing/summary?windowDays=30",
+                HttpMethod.GET, new HttpEntity<>(jsonHeaders(tenant.token())), Map.class);
+        Map<String, Object> billingData = (Map<String, Object>) billing.getBody().get("data");
+        List<Map<String, Object>> modelBills =
+                (List<Map<String, Object>>) billingData.get("byModel");
+        Map<String, Object> routedBill = modelBills.stream()
+                .filter(item -> "routed-fake".equals(item.get("model")))
+                .findFirst().orElseThrow();
+        assertThat(((Number) routedBill.get("requests")).intValue()).isPositive();
+        assertThat(new java.math.BigDecimal(String.valueOf(routedBill.get("cost"))))
+                .isGreaterThan(java.math.BigDecimal.ZERO);
+        assertThat((List<Map<String, Object>>) billingData.get("byDay")).isNotEmpty();
+
         ResponseEntity<Map> models = rest.exchange("/v1/models", HttpMethod.GET,
                 new HttpEntity<>(jsonHeaders(tenant.apiKey())), Map.class);
         List<Map<String, Object>> data = (List<Map<String, Object>>) models.getBody().get("data");

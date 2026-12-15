@@ -41,6 +41,7 @@ public class QuotaController {
     @PostMapping
     public ApiResult<QuotaPolicyView> create(@Valid @RequestBody CreateQuotaPolicyRequest request,
                                              HttpServletRequest servletRequest) {
+        AuthContext.requireAdmin();
         QuotaPolicyView view = quotaService.create(AuthContext.tenantId(), request);
         auditService.record(AuthContext.tenantId(), AuthContext.userId(), "quota.create",
                 "quota_policy", view.id(), RequestIds.of(servletRequest),
@@ -51,6 +52,7 @@ public class QuotaController {
 
     @DeleteMapping("/{policyId}")
     public ApiResult<Void> delete(@PathVariable String policyId, HttpServletRequest servletRequest) {
+        AuthContext.requireAdmin();
         quotaService.delete(AuthContext.tenantId(), policyId);
         auditService.record(AuthContext.tenantId(), AuthContext.userId(), "quota.delete",
                 "quota_policy", policyId, RequestIds.of(servletRequest), Map.of());

@@ -164,6 +164,32 @@ export interface UsageResponse {
   items: UsageItem[]
 }
 
+/** 账单汇总。 */
+export interface ModelBill {
+  model: string
+  promptTokens: number
+  completionTokens: number
+  requests: number
+  cost: number
+}
+
+export interface DailyBill {
+  date: string
+  tokens: number
+  requests: number
+  cost: number
+}
+
+export interface BillingSummary {
+  since: string
+  totalCost: number
+  totalTokens: number
+  requests: number
+  estimatedCount: number
+  byModel: ModelBill[]
+  byDay: DailyBill[]
+}
+
 /** 模型目录与路由。 */
 export interface ModelProvider {
   id: string

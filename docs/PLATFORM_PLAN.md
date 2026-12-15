@@ -1,7 +1,7 @@
 # oneAI 商业 AI 平台底座 · 总体规划
 
-> 状态：M2 完成（模型网关 / 路由熔断 / 计费 / 审计），M3 进行中
-> 技术基线：Spring Boot 3.5.16 / Java 21 / Spring AI 1.1.8 / Vue 3 SPA / Neo4j 5
+> 状态：M1–M5 MVP 完成（网关 / 路由熔断 / 计费 / 审计 / Skills / MCP 治理 / 图谱 / 账单 / 指标）
+> 技术基线：Spring Boot 3.5.16 / Java 21 / Spring AI 1.1.8 / Vue 3 SPA / Neo4j 5（可选）
 > 仓库策略：在现有 oneAI 仓库内重构，保留知识库与编排资产，逐步替换 AI 接入层
 
 ---

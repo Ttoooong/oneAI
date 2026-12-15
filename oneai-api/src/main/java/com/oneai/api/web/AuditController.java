@@ -26,6 +26,7 @@ public class AuditController {
     @GetMapping
     public ApiResult<AuditLogResponse> list(@RequestParam(required = false) Integer limit,
                                             HttpServletRequest request) {
+        AuthContext.requireAdmin();
         return ApiResult.ok(RequestIds.of(request),
                 auditService.list(AuthContext.tenantId(), limit));
     }
