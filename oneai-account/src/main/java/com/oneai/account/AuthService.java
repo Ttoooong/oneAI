@@ -34,16 +34,28 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final TenantInviteService inviteService;
+    private final AccountTokenService tokenService;
+    private final MailSender mailSender;
+    private final OAuthService oauthService;
+    private final String webBaseUrl;
 
     public AuthService(TenantRepository tenantRepository, UserRepository userRepository,
                        TenantMemberRepository memberRepository, PasswordEncoder passwordEncoder,
-                       JwtService jwtService, TenantInviteService inviteService) {
+                       JwtService jwtService, TenantInviteService inviteService,
+                       AccountTokenService tokenService, MailSender mailSender,
+                       OAuthService oauthService,
+                       @org.springframework.beans.factory.annotation.Value("${oneai.web.base-url:http://localhost:5173}")
+                       String webBaseUrl) {
         this.tenantRepository = tenantRepository;
         this.userRepository = userRepository;
         this.memberRepository = memberRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.inviteService = inviteService;
+        this.tokenService = tokenService;
+        this.mailSender = mailSender;
+        this.oauthService = oauthService;
+        this.webBaseUrl = webBaseUrl;
     }
 
     @Transactional
@@ -110,7 +122,8 @@ public class AuthService {
         UserEntity user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ApiException(
                         com.oneai.common.error.ErrorType.UNAUTHORIZED, "邮箱或密码错误"));
-        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+        if (user.getPasswordHash() == null || !passwordEncoder.matches(request.password(),
+                user.getPasswordHash())) {
             throw new ApiException(com.oneai.common.error.ErrorType.UNAUTHORIZED, "邮箱或密码错误");
         }
         TenantMemberEntity member = memberRepository.findByUserId(user.getId()).stream()
@@ -181,6 +194,103 @@ public class AuthService {
 
         String token = jwtService.issue(user.getId(), tenant.getId(), member.getRole());
         return new AuthView(token, toUserView(user, member.getRole()), toTenantView(tenant));
+    }
+
+    /** 发送邮箱验证链接；邮箱不存在或已验证时不暴露任何差异。 */
+    @Transactional
+    public void requestEmailVerification(String email) {
+        UserEntity user = userRepository.findByEmail(normalizeEmail(email)).orElse(null);
+        if (user == null || user.isEmailVerified()) {
+            return;
+        }
+        String token = tokenService.issue(user.getId(), AccountTokenService.EMAIL_VERIFY);
+        mailSender.send(user.getEmail(), "验证你的 oneAI 邮箱",
+                webBaseUrl + "/verify-email?token=" + token);
+    }
+
+    @Transactional
+    public void verifyEmail(String token) {
+        var entity = tokenService.consume(token, AccountTokenService.EMAIL_VERIFY);
+        UserEntity user = userRepository.findById(entity.getUserId())
+                .orElseThrow(() -> ApiException.notFound("用户不存在"));
+        user.setEmailVerified(true);
+        userRepository.save(user);
+    }
+
+    /** 找回密码：无论邮箱是否存在都返回成功，避免账号枚举。 */
+    @Transactional
+    public void forgotPassword(String email) {
+        UserEntity user = userRepository.findByEmail(normalizeEmail(email)).orElse(null);
+        if (user == null) {
+            return;
+        }
+        String token = tokenService.issue(user.getId(), AccountTokenService.PASSWORD_RESET);
+        mailSender.send(user.getEmail(), "重置你的 oneAI 密码",
+                webBaseUrl + "/reset-password?token=" + token);
+    }
+
+    @Transactional
+    public void resetPassword(String token, String newPassword) {
+        var entity = tokenService.consume(token, AccountTokenService.PASSWORD_RESET);
+        UserEntity user = userRepository.findById(entity.getUserId())
+                .orElseThrow(() -> ApiException.notFound("用户不存在"));
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        if (!user.isEmailVerified()) {
+            user.setEmailVerified(true);
+        }
+        userRepository.save(user);
+    }
+
+    /**
+     * 第三方登录：按邮箱匹配已有账号，没有则自动创建用户与个人工作空间。
+     */
+    @Transactional
+    public AuthView oauthLogin(String provider, String code) {
+        OAuthUser oauthUser = oauthService.exchange(provider, code);
+        String email = normalizeEmail(oauthUser.email());
+        UserEntity user = userRepository.findByEmail(email).orElse(null);
+        Instant now = Instant.now();
+        if (user == null) {
+            user = new UserEntity();
+            user.setId(UUID.randomUUID().toString());
+            user.setEmail(email);
+            user.setPasswordHash(null);
+            user.setEmailVerified(true);
+            user.setDisplayName(oauthUser.displayName() == null || oauthUser.displayName().isBlank()
+                    ? email.substring(0, email.indexOf('@')) : oauthUser.displayName());
+            user.setStatus("ACTIVE");
+            user.setCreatedAt(now);
+            userRepository.save(user);
+        }
+
+        TenantMemberEntity member = memberRepository.findByUserId(user.getId()).stream()
+                .findFirst().orElse(null);
+        if (member == null) {
+            TenantEntity tenant = new TenantEntity();
+            tenant.setId(UUID.randomUUID().toString());
+            String tenantName = (user.getDisplayName() == null ? "个人" : user.getDisplayName()) + "的空间";
+            tenant.setName(tenantName);
+            tenant.setSlug(uniqueSlug(tenantName));
+            tenant.setStatus("ACTIVE");
+            tenant.setCreatedAt(now);
+            tenantRepository.save(tenant);
+
+            member = new TenantMemberEntity();
+            member.setId(UUID.randomUUID().toString());
+            member.setTenantId(tenant.getId());
+            member.setUserId(user.getId());
+            member.setRole("OWNER");
+            member.setCreatedAt(now);
+            memberRepository.save(member);
+        }
+        TenantEntity tenant = tenantRepository.findById(member.getTenantId())
+                .orElseThrow(() -> ApiException.notFound("工作空间不存在"));
+        String token = jwtService.issue(user.getId(), tenant.getId(), member.getRole());
+        return new AuthView(token, toUserView(user, member.getRole()), toTenantView(tenant));
+    }
+
+    private static String normalizeEmail(String email) {
+        return email == null ? "" : email.strip().toLowerCase(Locale.ROOT);
     }
 
     private String uniqueSlug(String tenantName) {

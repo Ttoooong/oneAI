@@ -81,6 +81,26 @@ public final class AuthDtos {
             java.time.Instant expiresAt) {
     }
 
+    public record EmailTokenRequest(@NotBlank @Email String email) {
+    }
+
+    public record VerifyEmailRequest(@NotBlank String token) {
+    }
+
+    public record ResetPasswordRequest(
+            @NotBlank String token,
+            @NotBlank @Size(min = 8, max = 72) String password) {
+    }
+
+    public record MessageView(String message) {
+    }
+
+    public record OAuthAuthorizeView(String provider, String url, boolean enabled) {
+    }
+
+    public record OAuthCallbackRequest(@NotBlank String code) {
+    }
+
     private AuthDtos() {
     }
 }

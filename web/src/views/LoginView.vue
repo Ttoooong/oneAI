@@ -20,8 +20,13 @@
       <span v-if="loading" class="spinner"></span>
       {{ loading ? '登录中...' : '登录' }}
     </button>
+    <button class="btn block mt-16" type="button" :disabled="oauthLoading" @click="githubLogin">
+      {{ oauthLoading ? '跳转中…' : '使用 GitHub 登录' }}
+    </button>
+    <p v-if="oauthError" class="hint center">{{ oauthError }}</p>
     <p class="switch">
-      还没有账号？<RouterLink to="/register">立即注册</RouterLink>
+      <RouterLink to="/forgot-password">忘记密码？</RouterLink>
+      · 还没有账号？<RouterLink to="/register">立即注册</RouterLink>
     </p>
   </form>
 </template>
@@ -29,7 +34,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { ApiRequestError } from '@/api/client'
+import { ApiRequestError, get } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
@@ -40,6 +45,8 @@ const email = ref('')
 const password = ref('')
 const error = ref('')
 const loading = ref(false)
+const oauthLoading = ref(false)
+const oauthError = ref('')
 
 async function submit() {
   error.value = ''
@@ -54,6 +61,24 @@ async function submit() {
     loading.value = false
   }
 }
+async function githubLogin() {
+  oauthError.value = ''
+  oauthLoading.value = true
+  try {
+    const result = await get<{ url: string; enabled: boolean }>('/auth/oauth/github/authorize')
+    if (!result.enabled || !result.url) {
+      oauthError.value = 'GitHub 登录暂未配置'
+      return
+    }
+    const state = new URL(result.url).searchParams.get('state') || ''
+    sessionStorage.setItem('oauth_state', state)
+    window.location.href = result.url
+  } catch (ex) {
+    oauthError.value = ex instanceof ApiRequestError ? ex.message : 'GitHub 登录暂未配置'
+  } finally {
+    oauthLoading.value = false
+  }
+}
 </script>
 
 <style scoped>
@@ -66,5 +91,9 @@ async function submit() {
   text-align: center;
   font-size: 13px;
   color: var(--text-muted);
+}
+
+.center {
+  text-align: center;
 }
 </style>

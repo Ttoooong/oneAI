@@ -1,6 +1,17 @@
 -- oneAI 初始数据库结构（MySQL 8 / H2 MySQL 模式兼容）
 -- 后续结构变更请新增 V2__xxx.sql，禁止直接修改本文件。
 
+create table oneai_account_token (
+    created_at datetime(6) not null,
+    expires_at datetime(6) not null,
+    used_at datetime(6),
+    type varchar(16) not null,
+    id varchar(36) not null,
+    user_id varchar(36) not null,
+    token varchar(64) not null,
+    primary key (id)
+);
+
 create table oneai_api_key (
     enabled boolean not null,
     created_at datetime(6) not null,
@@ -301,11 +312,12 @@ create table oneai_usage_record (
 );
 
 create table oneai_user (
+    email_verified boolean not null,
     created_at datetime(6) not null,
     status varchar(16) not null,
     id varchar(36) not null,
     display_name varchar(64),
-    password_hash varchar(100) not null,
+    password_hash varchar(100),
     email varchar(190) not null,
     primary key (id)
 );
@@ -357,6 +369,8 @@ create table oneai_workflow_version (
 
 create index idx_api_key_tenant on oneai_api_key (tenant_id);
 alter table oneai_api_key add constraint uk_api_key_hash unique (key_hash);
+create index idx_account_token_user on oneai_account_token (user_id, type);
+alter table oneai_account_token add constraint uk_account_token unique (token);
 
 create index idx_app_tenant on oneai_app (tenant_id, type);
 

@@ -26,8 +26,12 @@ public class UserEntity {
     @Column(nullable = false, unique = true, length = 190)
     private String email;
 
-    @Column(nullable = false, length = 100)
+    /** 第三方登录创建的用户没有本地密码。 */
+    @Column(name = "password_hash", length = 100)
     private String passwordHash;
+
+    @Column(name = "email_verified", nullable = false)
+    private boolean emailVerified;
 
     @Column(length = 64)
     private String displayName;

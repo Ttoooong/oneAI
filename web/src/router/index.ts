@@ -21,6 +21,30 @@ const routes: RouteRecordRaw[] = [
         name: 'register',
         component: () => import('@/views/RegisterView.vue'),
         meta: { public: true, title: '注册' }
+      },
+      {
+        path: 'forgot-password',
+        name: 'forgot-password',
+        component: () => import('@/views/ForgotPasswordView.vue'),
+        meta: { public: true, title: '找回密码' }
+      },
+      {
+        path: 'reset-password',
+        name: 'reset-password',
+        component: () => import('@/views/ResetPasswordView.vue'),
+        meta: { public: true, title: '重置密码' }
+      },
+      {
+        path: 'verify-email',
+        name: 'verify-email',
+        component: () => import('@/views/VerifyEmailView.vue'),
+        meta: { public: true, title: '验证邮箱' }
+      },
+      {
+        path: 'oauth/callback',
+        name: 'oauth-callback',
+        component: () => import('@/views/OAuthCallbackView.vue'),
+        meta: { public: true, title: '第三方登录' }
       }
     ]
   },
