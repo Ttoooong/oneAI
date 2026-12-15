@@ -46,8 +46,13 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import javax.script.Bindings;
 import javax.script.ScriptEngine;
+import com.oneai.ai.ModelMessage;
+import com.oneai.ai.agent.AgentResult;
+import com.oneai.ai.agent.ReActEngine;
+import com.oneai.ai.agent.ToolSpec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 /**
@@ -80,11 +85,16 @@ public class WorkflowEngine {
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
     private final ExecutorService codeExecutor;
+    private final ToolRegistry toolRegistry;
+    private final ObjectProvider<ReActEngine> reActEngineProvider;
+    private final AgentRunService agentRunService;
 
     public WorkflowEngine(AppService appService, RetrievalService retrievalService, ChatModel chatModel,
                           McpService mcpService, WorkflowRunRepository runRepository,
                           FileRepository fileRepository, ObjectStorage objectStorage,
-                          ObjectMapper objectMapper) {
+                          ObjectMapper objectMapper, ToolRegistry toolRegistry,
+                          ObjectProvider<ReActEngine> reActEngineProvider,
+                          AgentRunService agentRunService) {
         this.appService = appService;
         this.retrievalService = retrievalService;
         this.chatModel = chatModel;
@@ -93,6 +103,9 @@ public class WorkflowEngine {
         this.fileRepository = fileRepository;
         this.objectStorage = objectStorage;
         this.objectMapper = objectMapper;
+        this.toolRegistry = toolRegistry;
+        this.reActEngineProvider = reActEngineProvider;
+        this.agentRunService = agentRunService;
         this.httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
         AtomicInteger counter = new AtomicInteger();
         this.codeExecutor = Executors.newCachedThreadPool(runnable -> {
@@ -152,7 +165,7 @@ public class WorkflowEngine {
                 }
                 long nodeBegin = System.currentTimeMillis();
                 String nodeInput = describeInput(node, vars, runInput);
-                NodeResult result = executeNode(node, vars, runInput, tenantId, config);
+                NodeResult result = executeNode(node, vars, runInput, tenantId, appId, config);
                 int cost = (int) (System.currentTimeMillis() - nodeBegin);
                 steps.add(new WorkflowStepView(node.id(), node.name(), node.type(), "SUCCESS",
                         truncate(nodeInput, 600), truncate(result.output(), 4000), cost));
@@ -235,7 +248,7 @@ public class WorkflowEngine {
     }
 
     private NodeResult executeNode(WorkflowNode node, Map<String, String> vars, String input,
-                                   String tenantId, Map<String, Object> appConfig) {
+                                   String tenantId, String appId, Map<String, Object> appConfig) {
         Map<String, Object> cfg = node.config() == null ? Map.of() : node.config();
         String type = node.type() == null ? "TEXT" : node.type().toUpperCase();
         return switch (type) {
@@ -246,6 +259,7 @@ public class WorkflowEngine {
             case "KB_SEARCH" -> runKnowledgeSearch(cfg, vars, input, tenantId);
             case "HTTP" -> runHttp(cfg, vars, input);
             case "TOOL" -> runTool(cfg, vars, tenantId);
+            case "AGENT" -> runAgent(cfg, vars, tenantId, appId);
             case "READ_FILE" -> runReadFile(cfg, vars, tenantId);
             case "CODE" -> runCode(cfg, vars, input);
             case "VARIABLE_UPDATE" -> runVariableUpdate(cfg, vars);
@@ -519,6 +533,33 @@ public class WorkflowEngine {
         }
         Map<String, Object> arguments = parseArguments(render(text(cfg, "arguments", "{}"), vars));
         return NodeResult.of(mcpService.callTool(tenantId, serverId, toolName, arguments).content());
+    }
+
+    /**
+     * AGENT 节点：把 ReAct 循环作为可编排单元。
+     *
+     * <p>与独立 Agent 共用 {@link ToolRegistry} 与 {@link ReActEngine}，
+     * 因此工具配置、步数与失败回填语义在两条入口上完全一致。
+     */
+    private NodeResult runAgent(Map<String, Object> cfg, Map<String, String> vars,
+                                String tenantId, String appId) {
+        ReActEngine engine = reActEngineProvider.getIfAvailable();
+        if (engine == null) {
+            throw ApiException.validation("AGENT 节点需要 oneai.ai.provider=spring-ai");
+        }
+        String message = render(text(cfg, "message", "{{input}}"), vars);
+        String systemPrompt = render(text(cfg, "systemPrompt", "你是一个严谨的助手。"), vars);
+        List<ToolSpec> tools = toolRegistry.forApp(tenantId, null,
+                stringList(cfg.get("mcpServerIds")), stringList(cfg.get("skillIds")));
+        String rawMaxSteps = str(cfg.get("maxSteps"));
+        int maxSteps = rawMaxSteps.isBlank() ? ReActEngine.DEFAULT_MAX_STEPS : (int) toNumber(rawMaxSteps);
+        long begin = System.currentTimeMillis();
+        AgentResult result = engine.run(new ReActEngine.AgentRequest(
+                List.of(ModelMessage.system(systemPrompt), ModelMessage.user(message)),
+                tools, maxSteps, 120_000L, null));
+        agentRunService.saveSuccess(tenantId, null, appId, message, result,
+                System.currentTimeMillis() - begin);
+        return NodeResult.of(result.output());
     }
 
     private Map<String, Object> parseArguments(String json) {

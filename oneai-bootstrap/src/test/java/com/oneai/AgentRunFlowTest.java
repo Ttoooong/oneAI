@@ -71,6 +71,41 @@ class AgentRunFlowTest {
         assertThat(crossTenant.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void 工作流Agent节点与独立Agent共用轨迹() {
+        String token = register();
+        Map<String, Object> app = post(token, "/api/v1/studio/apps", Map.of(
+                "name", "工作流 Agent", "type", "WORKFLOW",
+                "config", Map.of("graph", Map.of(
+                        "nodes", List.of(
+                                Map.of("id", "s", "type", "START", "name", "开始", "x", 0, "y", 0,
+                                        "config", Map.of()),
+                                Map.of("id", "a", "type", "AGENT", "name", "Agent", "x", 200, "y", 0,
+                                        "config", Map.of("message", "{{input}}", "maxSteps", 4,
+                                                "systemPrompt", "你是工作流里的助手")),
+                                Map.of("id", "ans", "type", "ANSWER", "name", "回答", "x", 400, "y", 0,
+                                        "config", Map.of("template", "{{a.text}}"))),
+                        "edges", List.of(
+                                Map.of("id", "e1", "source", "s", "target", "a"),
+                                Map.of("id", "e2", "source", "a", "target", "ans"))))));
+        String appId = String.valueOf(app.get("id"));
+
+        ResponseEntity<Map> run = rest.exchange("/api/v1/studio/apps/" + appId + "/workflow/run",
+                HttpMethod.POST, new HttpEntity<>(Map.of("input", "帮我处理"), headers(token)), Map.class);
+        assertThat(run.getStatusCode()).withFailMessage(String.valueOf(run.getBody()))
+                .isEqualTo(HttpStatus.OK);
+        Map<String, Object> data = (Map<String, Object>) run.getBody().get("data");
+        assertThat(data.get("status")).isEqualTo("SUCCESS");
+        assertThat(String.valueOf(data.get("output"))).isEqualTo("已处理完成");
+
+        ResponseEntity<Map> history = rest.exchange("/api/v1/studio/apps/" + appId + "/agent/runs",
+                HttpMethod.GET, new HttpEntity<>(headers(token)), Map.class);
+        List<Map<String, Object>> runs = (List<Map<String, Object>>) history.getBody().get("data");
+        assertThat(runs).hasSize(1);
+        assertThat(((Number) runs.get(0).get("stepCount")).intValue()).isEqualTo(3);
+    }
+
     @SuppressWarnings("unchecked")
     private Map<String, Object> post(String token, String path, Map<String, Object> body) {
         ResponseEntity<Map> response = rest.exchange(path, HttpMethod.POST,
