@@ -98,7 +98,7 @@ public class AuthFilter extends OncePerRequestFilter {
     }
 
     private static String requiredScope(String path) {
-        if (path.startsWith("/api/v1/chat")) {
+        if (path.startsWith("/api/v1/chat") || path.startsWith("/v1/")) {
             return "chat";
         }
         if (path.startsWith("/api/v1/knowledge-bases") || path.startsWith("/api/v1/files")) {

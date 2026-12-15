@@ -30,7 +30,7 @@
             <button class="btn btn-sm btn-danger" @click="variableList.splice(index, 1)">删除</button>
           </div>
           <button class="btn btn-sm" @click="variableList.push({ key: '', value: '' })">+ 添加变量</button>
-          <p class="muted">提示词与对话中可用 <code>{{ '{{变量名}}' }}</code> 引用，对话页也可临时覆盖。</p>
+          <p class="muted">提示词与对话中可用 <code v-pre>{{变量名}}</code> 引用，对话页也可临时覆盖。</p>
         </div>
         <div class="field">
           <label>工具调用模式</label>

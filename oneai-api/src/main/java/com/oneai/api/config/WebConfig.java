@@ -38,7 +38,8 @@ public class WebConfig {
         FilterRegistrationBean<AuthFilter> bean = new FilterRegistrationBean<>(
                 new AuthFilter(jwtService, apiKeyService, objectMapper));
         bean.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
-        bean.addUrlPatterns("/api/*");
+        // /v1 为 OpenAI 兼容端点，同样需要 API Key / JWT 鉴权
+        bean.addUrlPatterns("/api/*", "/v1/*");
         return bean;
     }
 
@@ -67,6 +68,10 @@ public class WebConfig {
                         .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                         .allowedHeaders("*")
                         .exposedHeaders("X-Request-Id");
+                registry.addMapping("/v1/**")
+                        .allowedOriginPatterns("*")
+                        .allowedMethods("GET", "POST", "OPTIONS")
+                        .allowedHeaders("*");
             }
         };
     }

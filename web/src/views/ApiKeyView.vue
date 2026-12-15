@@ -95,6 +95,17 @@
         <strong>请立即保存该密钥，它不会再次显示：</strong>
         <code class="plain">{{ plainKey }}</code>
       </div>
+
+      <div class="openai-hint mt-16">
+        <div class="muted">OpenAI 兼容调用（把密钥填入 Authorization）：</div>
+        <pre class="code-block">curl {{ origin }}/v1/chat/completions \
+  -H "Authorization: Bearer $ONEAI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"你好"}]}'
+
+# 模型列表
+curl {{ origin }}/v1/models -H "Authorization: Bearer $ONEAI_API_KEY"</pre>
+      </div>
     </section>
 
     <section class="card card-pad">
@@ -145,6 +156,7 @@ const newScopes = ref<string[]>([])
 const expireDays = ref<number | null>(null)
 const creating = ref(false)
 const plainKey = ref('')
+const origin = typeof window === 'undefined' ? '' : window.location.origin
 const error = ref('')
 const notice = ref('')
 
