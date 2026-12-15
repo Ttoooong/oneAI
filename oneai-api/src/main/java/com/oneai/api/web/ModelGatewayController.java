@@ -48,15 +48,18 @@ public class ModelGatewayController {
     private final ApiKeyService apiKeyService;
     private final UsageRecordRepository usageRepository;
     private final ObjectMapper objectMapper;
+    private final com.oneai.api.security.GatewayRateLimiter rateLimiter;
 
     public ModelGatewayController(ChatModel chatModel, EmbeddingModel embeddingModel,
                                   ApiKeyService apiKeyService, UsageRecordRepository usageRepository,
-                                  ObjectMapper objectMapper) {
+                                  ObjectMapper objectMapper,
+                                  com.oneai.api.security.GatewayRateLimiter rateLimiter) {
         this.chatModel = chatModel;
         this.embeddingModel = embeddingModel;
         this.apiKeyService = apiKeyService;
         this.usageRepository = usageRepository;
         this.objectMapper = objectMapper;
+        this.rateLimiter = rateLimiter;
     }
 
     @PostMapping("/v1/chat/completions")
@@ -65,6 +68,7 @@ public class ModelGatewayController {
             @RequestBody ChatCompletionRequest request,
             jakarta.servlet.http.HttpServletResponse response) throws IOException {
         String tenantId = requireTenant(authorization);
+        checkRateLimit(tenantId);
         List<ModelMessage> messages = toMessages(request);
         if (messages.isEmpty()) {
             throw new GatewayException(HttpStatus.BAD_REQUEST, "messages 不能为空", "invalid_request_error");
@@ -111,6 +115,7 @@ public class ModelGatewayController {
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
             @RequestBody EmbeddingRequest request) {
         String tenantId = requireTenant(authorization);
+        checkRateLimit(tenantId);
         List<String> inputs = normalizeInputs(request.input());
         if (inputs.isEmpty()) {
             throw new GatewayException(HttpStatus.BAD_REQUEST, "input 不能为空", "invalid_request_error");
@@ -195,6 +200,13 @@ public class ModelGatewayController {
         output.flush();
     }
 
+    private void checkRateLimit(String tenantId) {
+        if (!rateLimiter.tryAcquire(tenantId)) {
+            throw new GatewayException(HttpStatus.TOO_MANY_REQUESTS, "请求过于频繁，请稍后重试",
+                    "rate_limit_error", 1);
+        }
+    }
+
     private String requireTenant(String authorization) {
         if (authorization == null || !authorization.startsWith("Bearer ")) {
             throw new GatewayException(HttpStatus.UNAUTHORIZED, "缺少 API Key", "invalid_request_error");
@@ -270,22 +282,31 @@ public class ModelGatewayController {
 
     @ExceptionHandler(GatewayException.class)
     public ResponseEntity<Map<String, Object>> handleGateway(GatewayException ex) {
-        return ResponseEntity.status(ex.status())
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("error", Map.of(
-                        "message", ex.getMessage(),
-                        "type", ex.type(),
-                        "code", ex.status().value())));
+        ResponseEntity.BodyBuilder builder = ResponseEntity.status(ex.status())
+                .contentType(MediaType.APPLICATION_JSON);
+        if (ex.retryAfterSeconds() > 0) {
+            builder.header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.retryAfterSeconds()));
+        }
+        return builder.body(Map.of("error", Map.of(
+                "message", ex.getMessage(),
+                "type", ex.type(),
+                "code", ex.status().value())));
     }
 
     static final class GatewayException extends RuntimeException {
         private final HttpStatus status;
         private final String type;
+        private final int retryAfterSeconds;
 
         GatewayException(HttpStatus status, String message, String type) {
+            this(status, message, type, 0);
+        }
+
+        GatewayException(HttpStatus status, String message, String type, int retryAfterSeconds) {
             super(message);
             this.status = status;
             this.type = type;
+            this.retryAfterSeconds = retryAfterSeconds;
         }
 
         HttpStatus status() {
@@ -294,6 +315,10 @@ public class ModelGatewayController {
 
         String type() {
             return type;
+        }
+
+        int retryAfterSeconds() {
+            return retryAfterSeconds;
         }
     }
 
