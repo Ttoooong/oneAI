@@ -8,6 +8,7 @@ COPY oneai-dal/pom.xml oneai-dal/
 COPY oneai-ai/pom.xml oneai-ai/
 COPY oneai-kb/pom.xml oneai-kb/
 COPY oneai-chat/pom.xml oneai-chat/
+COPY oneai-studio/pom.xml oneai-studio/
 COPY oneai-account/pom.xml oneai-account/
 COPY oneai-api/pom.xml oneai-api/
 COPY oneai-bootstrap/pom.xml oneai-bootstrap/

@@ -142,4 +142,18 @@ public final class KbDtos {
 
     public record AddMemberRequest(@NotBlank String email, String role) {
     }
+
+    /** 异步训练任务：QUEUED / RUNNING / SUCCESS / FAILED。 */
+    public record TrainingJobView(
+            String id,
+            String kbId,
+            String documentId,
+            String status,
+            int progress,
+            String message,
+            int attempts,
+            Instant createdAt,
+            Instant startedAt,
+            Instant finishedAt) {
+    }
 }

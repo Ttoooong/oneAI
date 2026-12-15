@@ -14,12 +14,14 @@ import com.oneai.contract.kb.KbDtos.KbView;
 import com.oneai.contract.kb.KbDtos.MemberView;
 import com.oneai.contract.kb.KbDtos.SearchRequest;
 import com.oneai.contract.kb.KbDtos.SearchResponse;
+import com.oneai.contract.kb.KbDtos.TrainingJobView;
 import com.oneai.contract.kb.KbDtos.UpdateChunkRequest;
 import com.oneai.contract.kb.KbDtos.UpdateKbRequest;
 import com.oneai.dal.entity.KnowledgeBaseEntity;
 import com.oneai.kb.KbMemberService;
 import com.oneai.kb.KbService;
 import com.oneai.kb.RetrievalService;
+import com.oneai.kb.TrainingQueue;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -43,12 +45,14 @@ public class KbController {
     private final KbService kbService;
     private final RetrievalService retrievalService;
     private final KbMemberService memberService;
+    private final TrainingQueue trainingQueue;
 
     public KbController(KbService kbService, RetrievalService retrievalService,
-                        KbMemberService memberService) {
+                        KbMemberService memberService, TrainingQueue trainingQueue) {
         this.kbService = kbService;
         this.retrievalService = retrievalService;
         this.memberService = memberService;
+        this.trainingQueue = trainingQueue;
     }
 
     @GetMapping
@@ -124,6 +128,21 @@ public class KbController {
                                            HttpServletRequest servletRequest) {
         return ApiResult.ok(RequestIds.of(servletRequest), kbService.retrain(AuthContext.tenantId(),
                 AuthContext.userId(), kbId, documentId));
+    }
+
+    /** 提交异步训练任务。 */
+    @PostMapping("/{kbId}/documents/{documentId}/training-jobs")
+    public ApiResult<TrainingJobView> trainAsync(@PathVariable String kbId, @PathVariable String documentId,
+                                                 HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest), trainingQueue.enqueue(AuthContext.tenantId(),
+                AuthContext.userId(), kbId, documentId));
+    }
+
+    @GetMapping("/{kbId}/training-jobs")
+    public ApiResult<List<TrainingJobView>> trainingJobs(@PathVariable String kbId,
+                                                         HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                trainingQueue.list(AuthContext.tenantId(), kbId));
     }
 
     @GetMapping("/{kbId}/documents/{documentId}/chunks")

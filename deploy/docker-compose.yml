@@ -34,6 +34,48 @@ services:
     volumes:
       - milvus-data:/var/lib/milvus
 
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    environment:
+      ONEAI_DB_URL: jdbc:mysql://mysql:3306/oneai?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&rewriteBatchedStatements=true
+      ONEAI_DB_USER: oneai
+      ONEAI_DB_PASSWORD: oneai
+      ONEAI_VECTOR_STORE: ${ONEAI_VECTOR_STORE:-milvus}
+      ONEAI_MILVUS_URL: http://milvus:19530
+      # 首次启动默认使用 fake 模型，注入真实密钥后改为 minimax / openai
+      ONEAI_AI_PROVIDER: ${ONEAI_AI_PROVIDER:-fake}
+      ONEAI_MINIMAX_API_KEY: ${ONEAI_MINIMAX_API_KEY:-}
+      ONEAI_OPENAI_API_KEY: ${ONEAI_OPENAI_API_KEY:-}
+      ONEAI_JWT_SECRET: ${ONEAI_JWT_SECRET:-dev-only-secret-change-in-production-32bytes}
+      ONEAI_STORAGE_ROOT: /data/files
+    ports:
+      - "8080:8080"
+    volumes:
+      - oneai-files:/data/files
+    depends_on:
+      mysql:
+        condition: service_healthy
+      milvus:
+        condition: service_started
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ../web
+      dockerfile: Dockerfile
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      ONEAI_API_URL: http://app:8080
+    ports:
+      - "3000:3000"
+    depends_on:
+      - app
+    restart: unless-stopped
+
 volumes:
   mysql-data:
   milvus-data:
+  oneai-files:
