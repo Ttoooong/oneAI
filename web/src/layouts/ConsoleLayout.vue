@@ -21,11 +21,30 @@
       </nav>
 
       <div class="side-foot">
-        <div class="tenant">
-          <span class="avatar">{{ initial }}</span>
-          <div class="tenant-text">
-            <div class="tenant-name">{{ auth.tenantName || '工作空间' }}</div>
-            <div class="tenant-user">{{ auth.displayName || '未登录' }}</div>
+        <div class="tenant-wrap">
+          <button class="tenant" type="button" @click="workspaceOpen = !workspaceOpen">
+            <span class="avatar">{{ initial }}</span>
+            <div class="tenant-text">
+              <div class="tenant-name">{{ auth.tenantName || '工作空间' }}</div>
+              <div class="tenant-user">{{ auth.displayName || '未登录' }}</div>
+            </div>
+            <span class="switch-caret">⌄</span>
+          </button>
+          <div v-if="workspaceOpen" class="workspace-menu">
+            <button
+              v-for="workspace in auth.workspaces"
+              :key="workspace.tenantId"
+              :class="['workspace-item', { active: workspace.tenantId === auth.tenant?.id }]"
+              type="button"
+              @click="switchWorkspace(workspace.tenantId)"
+            >
+              <span class="ws-name">{{ workspace.name }}</span>
+              <span class="ws-role">{{ roleLabel(workspace.role) }}</span>
+            </button>
+            <div v-if="!auth.workspaces.length" class="menu-empty">当前只有这一个工作空间</div>
+            <RouterLink to="/team" class="workspace-item invite-entry" @click="workspaceOpen = false">
+              <span class="ws-name">邀请成员 / 新建链接</span>
+            </RouterLink>
           </div>
         </div>
         <button class="logout" @click="logout">退出</button>
@@ -54,13 +73,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
+const workspaceOpen = ref(false)
 
 interface NavItem {
   to: string
@@ -105,8 +125,29 @@ onMounted(async () => {
   await auth.restore()
   if (!auth.authenticated) {
     router.replace({ name: 'login' })
+    return
   }
+  await auth.loadWorkspaces()
 })
+
+async function switchWorkspace(tenantId: string) {
+  if (tenantId === auth.tenant?.id) {
+    workspaceOpen.value = false
+    return
+  }
+  try {
+    await auth.switchWorkspace(tenantId)
+    workspaceOpen.value = false
+    // 切换租户后所有列表数据都需要重新拉取，整页刷新最可靠。
+    window.location.reload()
+  } catch {
+    workspaceOpen.value = false
+  }
+}
+
+function roleLabel(role: string) {
+  return role === 'OWNER' ? '所有者' : role === 'ADMIN' ? '管理员' : '成员'
+}
 
 function logout() {
   auth.logout()
@@ -260,11 +301,94 @@ function logout() {
   margin-top: 12px;
 }
 
+.tenant-wrap {
+  position: relative;
+}
+
 .tenant {
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 9px;
   padding: 6px 6px 10px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.switch-caret {
+  margin-left: auto;
+  color: rgba(226, 232, 244, 0.5);
+  font-size: 13px;
+}
+
+.workspace-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  padding: 6px;
+  border-radius: 10px;
+  background: #16233a;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 30;
+}
+
+.workspace-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: rgba(226, 232, 244, 0.8);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.workspace-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.workspace-item.active {
+  background: rgba(59, 130, 246, 0.2);
+  color: #fff;
+}
+
+.ws-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-role {
+  font-size: 11px;
+  color: rgba(226, 232, 244, 0.45);
+  flex-shrink: 0;
+}
+
+.invite-entry {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  margin-top: 4px;
+  padding-top: 8px;
+  border-radius: 0 0 7px 7px;
+}
+
+.menu-empty {
+  padding: 8px 9px;
+  font-size: 12px;
+  color: rgba(226, 232, 244, 0.45);
 }
 
 .tenant-text {

@@ -21,6 +21,33 @@ export interface AuthView {
   tenant: TenantView
 }
 
+export interface WorkspaceView {
+  tenantId: string
+  name: string
+  slug: string
+  role: string
+}
+
+export interface InviteLink {
+  id: string
+  email: string | null
+  role: string
+  token: string
+  invitePath: string
+  expiresAt: string | null
+  usedAt: string | null
+  createdAt: string
+}
+
+export interface InvitePreview {
+  tenantName: string
+  email: string | null
+  role: string
+  valid: boolean
+  reason: string | null
+  expiresAt: string | null
+}
+
 export interface KbSettings {
   chunkMode: string
   chunkSize: number

@@ -12,7 +12,8 @@ public final class AuthDtos {
     public record RegisterRequest(
             @NotBlank @Email String email,
             @NotBlank @Size(min = 8, max = 72) String password,
-            @NotBlank @Size(max = 64) String tenantName) {
+            @Size(max = 64) String tenantName,
+            @Size(max = 64) String inviteToken) {
     }
 
     public record LoginRequest(
@@ -47,6 +48,37 @@ public final class AuthDtos {
     }
 
     public record UpdateMemberRoleRequest(@NotBlank @Size(max = 16) String role) {
+    }
+
+    /** 用户可见的工作空间及自己的角色。 */
+    public record WorkspaceView(String tenantId, String name, String slug, String role) {
+    }
+
+    public record InviteLinkView(
+            String id,
+            String email,
+            String role,
+            String token,
+            String invitePath,
+            java.time.Instant expiresAt,
+            java.time.Instant usedAt,
+            java.time.Instant createdAt) {
+    }
+
+    public record CreateInviteRequest(
+            @Size(max = 16) String role,
+            @Email @Size(max = 128) String email,
+            Integer expiresInDays) {
+    }
+
+    /** 邀请链接的公开预览：不暴露租户 ID 与邀请人信息。 */
+    public record InvitePreviewView(
+            String tenantName,
+            String email,
+            String role,
+            boolean valid,
+            String reason,
+            java.time.Instant expiresAt) {
     }
 
     private AuthDtos() {

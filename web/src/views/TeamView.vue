@@ -22,7 +22,55 @@
           {{ inviting ? '邀请中…' : '邀请' }}
         </button>
       </div>
-      <p class="hint muted">只能邀请已注册账号；对方先用该邮箱注册后即可加入。</p>
+      <p class="hint muted">只能邀请已注册账号；未注册的人请使用下方邀请链接。</p>
+    </section>
+
+    <section class="card card-pad">
+      <h2 class="section-title">邀请链接</h2>
+      <p class="hint muted">未注册用户也能凭链接注册并加入；可限定邮箱与有效期，角色随链接生效。</p>
+      <div class="invite-row">
+        <input v-model="linkEmail" class="input" type="email" placeholder="限定邮箱（可留空）" />
+        <select v-model="linkRole" class="input role-select">
+          <option value="MEMBER">成员</option>
+          <option value="ADMIN">管理员</option>
+        </select>
+        <select v-model.number="linkDays" class="input role-select">
+          <option :value="1">1 天有效</option>
+          <option :value="7">7 天有效</option>
+          <option :value="30">30 天有效</option>
+        </select>
+        <button class="btn btn-primary" :disabled="creatingLink" @click="createInvite">
+          {{ creatingLink ? '生成中…' : '生成链接' }}
+        </button>
+      </div>
+
+      <table v-if="inviteLinks.length" class="mt-16">
+        <thead>
+          <tr>
+            <th>角色</th>
+            <th>限定邮箱</th>
+            <th>状态</th>
+            <th>过期时间</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="invite in inviteLinks" :key="invite.id">
+            <td>{{ invite.role === 'ADMIN' ? '管理员' : '成员' }}</td>
+            <td class="muted">{{ invite.email || '不限邮箱' }}</td>
+            <td>
+              <span v-if="invite.usedAt" class="tag">已使用</span>
+              <span v-else class="tag tag-ok">可用</span>
+            </td>
+            <td class="muted">{{ formatTime(invite.expiresAt) }}</td>
+            <td class="row">
+              <button class="btn btn-sm" @click="copyInvite(invite)">复制链接</button>
+              <button class="btn btn-sm btn-danger" @click="revokeInvite(invite)">撤销</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <div v-else class="empty">还没有邀请链接</div>
     </section>
 
     <section class="card card-pad">
@@ -81,13 +129,18 @@
 import { computed, onMounted, ref } from 'vue'
 import { ApiRequestError, del, get, post, put } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
-import type { TenantMember } from '@/api/types'
+import type { InviteLink, TenantMember } from '@/api/types'
 
 const auth = useAuthStore()
 const members = ref<TenantMember[]>([])
+const inviteLinks = ref<InviteLink[]>([])
 const email = ref('')
 const role = ref('MEMBER')
 const inviting = ref(false)
+const linkEmail = ref('')
+const linkRole = ref('MEMBER')
+const linkDays = ref(7)
+const creatingLink = ref(false)
 const error = ref('')
 const notice = ref('')
 
@@ -101,6 +154,55 @@ async function load() {
     members.value = await get<TenantMember[]>('/tenant/members')
   } catch (err) {
     error.value = err instanceof ApiRequestError ? err.message : '加载成员失败'
+  }
+  if (canManage.value) {
+    try {
+      inviteLinks.value = await get<InviteLink[]>('/tenant/invites')
+    } catch {
+      inviteLinks.value = []
+    }
+  }
+}
+
+async function createInvite() {
+  creatingLink.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    const invite = await post<InviteLink>('/tenant/invites', {
+      email: linkEmail.value.trim() || undefined,
+      role: linkRole.value,
+      expiresInDays: linkDays.value
+    })
+    inviteLinks.value = [invite, ...inviteLinks.value]
+    linkEmail.value = ''
+    notice.value = '邀请链接已生成，点击「复制链接」分享给对方'
+  } catch (err) {
+    error.value = err instanceof ApiRequestError ? err.message : '生成邀请链接失败'
+  } finally {
+    creatingLink.value = false
+  }
+}
+
+async function copyInvite(invite: InviteLink) {
+  const url = `${window.location.origin}${invite.invitePath}`
+  try {
+    await navigator.clipboard.writeText(url)
+    notice.value = '链接已复制：' + url
+  } catch {
+    notice.value = url
+  }
+}
+
+async function revokeInvite(invite: InviteLink) {
+  if (!window.confirm('确定撤销该邀请链接？')) {
+    return
+  }
+  try {
+    await del<void>(`/tenant/invites/${invite.id}`)
+    inviteLinks.value = inviteLinks.value.filter((item) => item.id !== invite.id)
+  } catch (err) {
+    error.value = err instanceof ApiRequestError ? err.message : '撤销失败'
   }
 }
 
@@ -152,7 +254,7 @@ async function remove(member: TenantMember) {
   }
 }
 
-function formatTime(value: string) {
+function formatTime(value: string | null) {
   return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '-'
 }
 </script>
