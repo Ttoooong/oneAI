@@ -1,5 +1,6 @@
 package com.oneai.contract.studio;
 
+import com.oneai.contract.chat.ChatDtos.Citation;
 import com.oneai.contract.usage.UsageDtos.UsageSummary;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -101,6 +102,16 @@ public final class StudioDtos {
             @NotBlank @Size(max = 20000) String message,
             List<AgentChatMessage> history,
             List<String> knowledgeBaseIds) {
+    }
+
+    /** Agent 单步轨迹：THOUGHT / TOOL_CALL / ANSWER。 */
+    public record AgentStepView(int seq, String type, String toolName, String arguments,
+                                String result, long latencyMs, boolean ok) {
+    }
+
+    /** Agent 运行结果：最终回答 + 轨迹 + 引用 + token 估算。 */
+    public record AgentRunView(String output, List<AgentStepView> steps, List<Citation> citations,
+                               int promptTokens, int completionTokens) {
     }
 
     public record McpToolView(String name, String description, Map<String, Object> inputSchema) {

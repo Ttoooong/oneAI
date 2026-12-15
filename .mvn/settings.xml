@@ -2,14 +2,18 @@
 <settings xmlns="http://maven.apache.org/SETTINGS/1.2.0"
           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
           xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">
-  <localRepository>T:/coding/AIAgent/.m2repo</localRepository>
+  <!-- 不要写死某个磁盘的绝对路径；需要自定义时用 -Dmaven.repo.local=... 覆盖 -->
+  <localRepository>${user.home}/.m2/repository</localRepository>
 
-  <mirrors>
-    <mirror>
-      <id>aliyun-public</id>
-      <name>Aliyun Public</name>
-      <url>https://maven.aliyun.com/repository/public</url>
-      <mirrorOf>central</mirrorOf>
-    </mirror>
-  </mirrors>
+  <!--
+    国内加速镜像（按需启用，CI 环境必须保证可达；不可达时 Maven 不会回退到 Central）：
+    <mirrors>
+      <mirror>
+        <id>aliyun-public</id>
+        <name>Aliyun Public</name>
+        <url>https://maven.aliyun.com/repository/public</url>
+        <mirrorOf>central</mirrorOf>
+      </mirror>
+    </mirrors>
+  -->
 </settings>

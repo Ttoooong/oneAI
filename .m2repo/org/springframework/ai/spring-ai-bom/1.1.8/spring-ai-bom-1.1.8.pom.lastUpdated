@@ -1,0 +1,6 @@
+#NOTE: This is a Maven Resolver internal implementation file, its format can be changed without prior notice.
+#Tue Dec 15 09:30:25 CST 2026
+@default-aliyun-public-https\://maven.aliyun.com/repository/public/.lastUpdated=1797297978519
+@default-central-https\://repo.maven.apache.org/maven2/.lastUpdated=1797298182415
+https\://maven.aliyun.com/repository/public/.error=Could not transfer artifact org.springframework.ai\:spring-ai-bom\:pom\:1.1.8 from/to aliyun-public (https\://maven.aliyun.com/repository/public)\: Connect to maven.aliyun.com\:443 [maven.aliyun.com/221.231.92.66, maven.aliyun.com/221.231.92.72, maven.aliyun.com/221.231.92.63, maven.aliyun.com/221.231.92.62, maven.aliyun.com/221.231.92.67, maven.aliyun.com/221.231.92.73, maven.aliyun.com/221.231.92.65, maven.aliyun.com/221.231.92.64] failed\: Connect timed out
+https\://repo.maven.apache.org/maven2/.lastUpdated=1797298225431
