@@ -2,7 +2,9 @@ import { fileURLToPath, URL } from 'node:url'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
-export default defineConfig(({ isSsrBuild }) => ({
+const apiTarget = process.env.ONEAI_API_URL || 'http://localhost:8080'
+
+export default defineConfig({
   plugins: [vue()],
   resolve: {
     alias: {
@@ -10,17 +12,14 @@ export default defineConfig(({ isSsrBuild }) => ({
     }
   },
   build: {
-    outDir: isSsrBuild ? 'dist/server' : 'dist/client',
-    ssrManifest: !isSsrBuild,
-    rollupOptions: {
-      input: isSsrBuild
-        ? { index: 'server/entry-server.js' }
-        : { index: 'client.html' }
-    }
+    outDir: 'dist',
+    assetsDir: 'assets'
   },
   server: {
-    port: 5173
-    // 不再在这里配置 proxy：SSR 服务器已用 Express 自行转发 /api/，
-    // Vite 的 proxy 在 middleware 模式下同样会生效，且按前缀匹配会把 /api-keys 这类页面路由也转发到后端。
+    port: 5173,
+    proxy: {
+      // 只代理 /api/ 前缀：写成 '/api' 会把 /api-keys 这类前端路由也转发到后端。
+      '/api/': { target: apiTarget, changeOrigin: true }
+    }
   }
-}))
+})

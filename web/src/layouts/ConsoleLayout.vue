@@ -15,7 +15,6 @@
           <RouterLink v-for="item in group.items" :key="item.to" :to="item.to" class="nav-item">
             <span class="nav-icon">{{ item.icon }}</span>
             <span class="nav-label">{{ item.label }}</span>
-            <span v-if="item.badge" class="nav-badge">{{ item.badge }}</span>
           </RouterLink>
         </div>
       </nav>

@@ -15,6 +15,7 @@ import com.oneai.contract.studio.StudioDtos.AgentChatMessage;
 import com.oneai.contract.studio.StudioDtos.AgentChatRequest;
 import com.oneai.contract.studio.StudioDtos.McpToolView;
 import com.oneai.contract.studio.StudioDtos.SkillParam;
+import com.oneai.contract.studio.StudioDtos.ToolView;
 import com.oneai.dal.entity.AppEntity;
 import com.oneai.dal.entity.McpServerEntity;
 import com.oneai.dal.entity.SkillEntity;
@@ -198,6 +199,18 @@ public class AgentChatService {
     /** 是否启用了真实工具调用（Spring AI 提供方）。 */
     public boolean toolCallingAvailable() {
         return reActEngineProvider.getIfAvailable() != null;
+    }
+
+    /** 列出应用当前可用的工具，来源与 Schema 一并返回，便于控制台排查"模型为什么没调工具"。 */
+    @Transactional(readOnly = true)
+    public List<ToolView> listTools(String tenantId, String userId, String appId) {
+        AppEntity app = appService.require(tenantId, appId);
+        Map<String, Object> config = appService.readJson(app.getConfig());
+        return toolRegistry.forApp(tenantId, userId,
+                        stringList(config.get("mcpServerIds")), stringList(config.get("skillIds")))
+                .stream()
+                .map(tool -> new ToolView(tool.name(), tool.description(), tool.source(), tool.inputSchema()))
+                .toList();
     }
 
     /**

@@ -146,6 +146,30 @@
               </label>
             </div>
 
+            <div v-else-if="field.type === 'mcp-server-multi'" class="check-list">
+              <div v-if="!mcpServers.length" class="muted">还没有 MCP 服务器，请先到 MCP Hub 注册。</div>
+              <label v-for="server in mcpServers" :key="server.id" class="check-row">
+                <input
+                  type="checkbox"
+                  :checked="(selected.config[field.key] || []).includes(server.id)"
+                  @change="toggleInArray(selected.config, field.key, server.id)"
+                />
+                {{ server.name }}
+              </label>
+            </div>
+
+            <div v-else-if="field.type === 'skill-multi'" class="check-list">
+              <div v-if="!skills.length" class="muted">暂无可选技能。</div>
+              <label v-for="skill in skills" :key="skill.id" class="check-row">
+                <input
+                  type="checkbox"
+                  :checked="(selected.config[field.key] || []).includes(skill.id)"
+                  @change="toggleInArray(selected.config, field.key, skill.id)"
+                />
+                {{ skill.name }}
+              </label>
+            </div>
+
             <select v-else-if="field.type === 'mcp-server'" v-model="selected.config[field.key]" class="select">
               <option value="">请选择 MCP 服务器</option>
               <option v-for="server in mcpServers" :key="server.id" :value="server.id">{{ server.name }}</option>
@@ -304,7 +328,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { get } from '@/api/client'
 import { studioApi } from '@/api/studio'
-import type { KbView, McpServer, McpTool, StudioApp, WorkflowEdge, WorkflowNode, WorkflowRun } from '@/api/types'
+import type { KbView, McpServer, McpTool, Skill, StudioApp, WorkflowEdge, WorkflowNode, WorkflowRun } from '@/api/types'
 import {
   NODE_DEFS,
   NODE_GROUPS,
@@ -330,6 +354,7 @@ const edges = ref<WorkflowEdge[]>([])
 const selectedId = ref('')
 const knowledgeBases = ref<KbView[]>([])
 const mcpServers = ref<McpServer[]>([])
+const skills = ref<Skill[]>([])
 
 const canvasRef = ref<HTMLElement | null>(null)
 const error = ref('')
@@ -414,10 +439,11 @@ async function load() {
   error.value = ''
   loaded.value = false
   try {
-    const [detail, kbs, servers] = await Promise.all([
+    const [detail, kbs, servers, skillList] = await Promise.all([
       studioApi.app(appId.value),
       get<KbView[]>('/knowledge-bases').catch(() => [] as KbView[]),
-      studioApi.mcpServers().catch(() => [] as McpServer[])
+      studioApi.mcpServers().catch(() => [] as McpServer[]),
+      studioApi.skills().catch(() => [] as Skill[])
     ])
     app.value = detail
     name.value = detail.name
@@ -426,6 +452,7 @@ async function load() {
     edges.value = Array.isArray(graph.edges) ? JSON.parse(JSON.stringify(graph.edges)) : []
     knowledgeBases.value = kbs
     mcpServers.value = servers
+    skills.value = skillList
     selectedId.value = nodes.value.length ? nodes.value[0].id : ''
   } catch (err) {
     error.value = (err as Error).message

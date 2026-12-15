@@ -124,6 +124,10 @@ public final class StudioDtos {
     public record AgentRunDetailView(AgentRunSummaryView run, List<AgentStepView> steps) {
     }
 
+    /** 应用当前可用的工具（MCP / 技能），供控制台展示与调试。 */
+    public record ToolView(String name, String description, String source, String inputSchema) {
+    }
+
     public record McpToolView(String name, String description, Map<String, Object> inputSchema) {
     }
 

@@ -5,11 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite dev",
-    "build": "npm run build:ssr && npm run build:client",
-    "build:ssr": "vite build --ssr server/entry-server.js",
-    "build:client": "vite build --outDir dist/client",
+    "build": "vite build",
     "preview": "vite preview",
     "serve": "node server/entry.js",
+    "start": "node server/entry.js",
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {

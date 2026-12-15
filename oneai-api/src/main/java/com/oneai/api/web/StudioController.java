@@ -14,6 +14,7 @@ import com.oneai.contract.studio.StudioDtos.AppView;
 import com.oneai.contract.studio.StudioDtos.CreateAppRequest;
 import com.oneai.contract.studio.StudioDtos.OverviewView;
 import com.oneai.contract.studio.StudioDtos.RunWorkflowRequest;
+import com.oneai.contract.studio.StudioDtos.ToolView;
 import com.oneai.contract.studio.StudioDtos.UpdateAppRequest;
 import com.oneai.contract.studio.StudioDtos.WorkflowRunView;
 import com.oneai.studio.AgentChatService;
@@ -186,6 +187,14 @@ public class StudioController {
                                                           HttpServletRequest servletRequest) {
         return ApiResult.ok(RequestIds.of(servletRequest),
                 agentRunService.list(AuthContext.tenantId(), appId));
+    }
+
+    @GetMapping("/apps/{appId}/tools")
+    public ApiResult<List<ToolView>> appTools(@PathVariable String appId,
+                                              HttpServletRequest servletRequest) {
+        String userId = AuthContext.userId() == null ? "service" : AuthContext.userId();
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                agentChatService.listTools(AuthContext.tenantId(), userId, appId));
     }
 
     @GetMapping("/runs/{runId}")
