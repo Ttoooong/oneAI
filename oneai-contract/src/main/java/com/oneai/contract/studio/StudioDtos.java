@@ -243,8 +243,38 @@ public final class StudioDtos {
     public record RunSkillResponse(String output, int promptTokens, int completionTokens) {
     }
 
-    public record OverviewView(
-            long knowledgeBases,
+    /** 工作流触发器视图。Webhook 地址由前端拼接 {@code /api/v1/public/hooks/{token}}。 */
+    public record WorkflowTriggerView(
+            String id,
+            String appId,
+            String type,
+            String name,
+            Integer intervalMinutes,
+            String token,
+            String input,
+            boolean enabled,
+            Instant lastRunAt,
+            String lastStatus,
+            String lastError,
+            Instant createdAt) {
+    }
+
+    public record CreateWorkflowTriggerRequest(
+            @NotBlank String type,
+            @Size(max = 128) String name,
+            Integer intervalMinutes,
+            @Size(max = 4000) String input,
+            Boolean enabled) {
+    }
+
+    public record UpdateWorkflowTriggerRequest(
+            @Size(max = 128) String name,
+            Integer intervalMinutes,
+            @Size(max = 4000) String input,
+            Boolean enabled) {
+    }
+
+    public record OverviewView(            long knowledgeBases,
             long documents,
             long apps,
             long chats,

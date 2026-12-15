@@ -348,6 +348,22 @@ export interface WorkflowDebugResult {
   durationMs: number
 }
 
+/** 工作流触发器：定时任务或 Webhook。 */
+export interface WorkflowTrigger {
+  id: string
+  appId: string
+  type: string
+  name: string
+  intervalMinutes: number | null
+  token: string
+  input: string | null
+  enabled: boolean
+  lastRunAt: string | null
+  lastStatus: string | null
+  lastError: string | null
+  createdAt: string
+}
+
 export interface McpTool {
   name: string
   description: string

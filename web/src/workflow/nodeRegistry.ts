@@ -411,6 +411,31 @@ export const NODE_DEFS: NodeDef[] = [
     }
   },
   {
+    type: 'SUBFLOW',
+    label: '子流程',
+    group: '逻辑',
+    color: '#7c3aed',
+    icon: '子',
+    desc: '调用另一个工作流应用，最多嵌套 3 层',
+    fields: [
+      {
+        key: 'appId',
+        label: '目标工作流 ID',
+        type: 'text',
+        placeholder: '工作流应用 ID',
+        help: '在工作流平台列表复制应用 ID；子流程输出写入 {{节点ID.text}}'
+      },
+      {
+        key: 'input',
+        label: '传入内容',
+        type: 'textarea',
+        rows: 3,
+        placeholder: '{{input}}'
+      }
+    ],
+    defaults: { appId: '', input: '{{input}}' }
+  },
+  {
     type: 'USER_SELECT',
     label: '用户选择',
     group: '逻辑',

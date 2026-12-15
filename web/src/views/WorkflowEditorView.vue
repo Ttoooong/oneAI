@@ -15,6 +15,7 @@
         <span v-if="saving" class="spinner" /><span v-else>保存</span>
       </button>
       <button class="btn btn-sm" @click="openVersions">版本</button>
+      <button class="btn btn-sm" @click="openTriggers">触发器</button>
       <button class="btn btn-sm" @click="publish">发布</button>
       <button class="btn btn-sm btn-primary" :disabled="running" @click="run">
         <span v-if="running" class="spinner" /><span v-else>运行</span>
@@ -290,6 +291,7 @@
               <th style="width: 80px">耗时</th>
               <th>输入</th>
               <th>输出</th>
+              <th style="width: 80px">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -303,6 +305,9 @@
               <td class="muted">{{ item.durationMs }} ms</td>
               <td class="mono">{{ truncate(item.input, 40) }}</td>
               <td class="mono">{{ truncate(item.output, 60) }}</td>
+              <td>
+                <button class="btn btn-sm" :disabled="running" @click="replayRun(item)">重跑</button>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -338,6 +343,63 @@
         </table>
       </div>
     </div>
+
+    <div v-if="showTriggers" class="run-panel card">
+      <div class="run-head">
+        <select v-model="triggerForm.type" class="select" style="max-width: 130px">
+          <option value="SCHEDULE">定时任务</option>
+          <option value="WEBHOOK">Webhook</option>
+        </select>
+        <input v-model="triggerForm.name" class="input" placeholder="触发器名称" style="max-width: 160px" />
+        <input
+          v-if="triggerForm.type === 'SCHEDULE'"
+          v-model.number="triggerForm.intervalMinutes"
+          class="input"
+          type="number"
+          min="1"
+          placeholder="间隔分钟"
+          style="max-width: 120px"
+        />
+        <input v-model="triggerForm.input" class="input" placeholder="默认输入（可选）" />
+        <button class="btn btn-primary" :disabled="creatingTrigger" @click="createTrigger">创建触发器</button>
+        <span class="space" />
+        <button class="btn btn-sm" @click="showTriggers = false">关闭</button>
+      </div>
+      <div class="run-body">
+        <div v-if="!triggers.length" class="muted">还没有触发器。定时任务按间隔自动运行，Webhook 提供公开调用地址。</div>
+        <table v-else>
+          <thead>
+            <tr>
+              <th style="width: 90px">类型</th>
+              <th>名称</th>
+              <th style="width: 100px">间隔</th>
+              <th style="width: 100px">最近状态</th>
+              <th style="width: 170px">最近运行</th>
+              <th style="width: 240px">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="trigger in triggers" :key="trigger.id">
+              <td><span class="tag">{{ trigger.type === 'SCHEDULE' ? '定时' : 'Webhook' }}</span></td>
+              <td>{{ trigger.name }}</td>
+              <td class="muted">{{ trigger.intervalMinutes ? trigger.intervalMinutes + ' 分钟' : '—' }}</td>
+              <td>
+                <span v-if="trigger.lastStatus" class="tag" :class="trigger.lastStatus === 'FAILED' ? 'tag-failed' : 'tag-ready'">
+                  {{ trigger.lastStatus }}
+                </span>
+                <span v-else class="muted">—</span>
+              </td>
+              <td class="muted">{{ trigger.lastRunAt ? formatTime(trigger.lastRunAt) : '—' }}</td>
+              <td class="row">
+                <button class="btn btn-sm" :disabled="running" @click="runTrigger(trigger)">运行</button>
+                <button v-if="trigger.type === 'WEBHOOK'" class="btn btn-sm" @click="copyWebhook(trigger)">复制地址</button>
+                <button class="btn btn-sm btn-danger" @click="deleteTrigger(trigger)">删除</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -355,6 +417,7 @@ import type {
   WorkflowEdge,
   WorkflowNode,
   WorkflowRun,
+  WorkflowTrigger,
   WorkflowVersion
 } from '@/api/types'
 import {
@@ -406,6 +469,16 @@ const publishing = ref(false)
 const debugInput = ref('')
 const debugging = ref(false)
 const debugResult = ref<WorkflowDebugResult | null>(null)
+
+const showTriggers = ref(false)
+const triggers = ref<WorkflowTrigger[]>([])
+const creatingTrigger = ref(false)
+const triggerForm = ref({
+  type: 'SCHEDULE',
+  name: '',
+  intervalMinutes: 60,
+  input: ''
+})
 
 let dragState: { nodeId: string; offsetX: number; offsetY: number } | null = null
 
@@ -698,6 +771,89 @@ async function showHistory() {
   tab.value = 'history'
   try {
     history.value = await studioApi.runs(appId.value)
+  } catch (err) {
+    error.value = (err as Error).message
+  }
+}
+
+/** 断点重跑：复用历史输入重新执行，便于复现与验证修复。 */
+async function replayRun(item: WorkflowRun) {
+  running.value = true
+  error.value = ''
+  try {
+    runResult.value = await studioApi.replayRun(appId.value, item.id)
+    tab.value = 'output'
+    notice.value = '已按历史输入重新运行'
+    history.value = await studioApi.runs(appId.value)
+  } catch (err) {
+    error.value = (err as Error).message
+  } finally {
+    running.value = false
+  }
+}
+
+async function openTriggers() {
+  showTriggers.value = true
+  notice.value = ''
+  try {
+    triggers.value = await studioApi.triggers(appId.value)
+  } catch (err) {
+    error.value = (err as Error).message
+  }
+}
+
+async function createTrigger() {
+  creatingTrigger.value = true
+  error.value = ''
+  try {
+    const created = await studioApi.createTrigger(appId.value, {
+      type: triggerForm.value.type,
+      name: triggerForm.value.name.trim() || undefined,
+      intervalMinutes: triggerForm.value.type === 'SCHEDULE' ? triggerForm.value.intervalMinutes : undefined,
+      input: triggerForm.value.input.trim() || undefined
+    })
+    triggers.value = [created, ...triggers.value]
+    triggerForm.value.name = ''
+    triggerForm.value.input = ''
+    notice.value = created.type === 'WEBHOOK' ? 'Webhook 已创建，可复制地址供外部调用' : '定时任务已创建'
+  } catch (err) {
+    error.value = (err as Error).message
+  } finally {
+    creatingTrigger.value = false
+  }
+}
+
+async function runTrigger(trigger: WorkflowTrigger) {
+  running.value = true
+  error.value = ''
+  try {
+    runResult.value = await studioApi.runTrigger(appId.value, trigger.id)
+    tab.value = 'output'
+    triggers.value = await studioApi.triggers(appId.value)
+  } catch (err) {
+    error.value = (err as Error).message
+  } finally {
+    running.value = false
+  }
+}
+
+async function copyWebhook(trigger: WorkflowTrigger) {
+  const url = `${window.location.origin}/api/v1/public/hooks/${trigger.token}`
+  try {
+    await navigator.clipboard.writeText(url)
+    notice.value = 'Webhook 地址已复制：' + url
+  } catch {
+    notice.value = url
+  }
+}
+
+async function deleteTrigger(trigger: WorkflowTrigger) {
+  if (!window.confirm(`确定删除触发器「${trigger.name}」？`)) {
+    return
+  }
+  try {
+    await studioApi.deleteTrigger(appId.value, trigger.id)
+    triggers.value = triggers.value.filter((item) => item.id !== trigger.id)
   } catch (err) {
     error.value = (err as Error).message
   }

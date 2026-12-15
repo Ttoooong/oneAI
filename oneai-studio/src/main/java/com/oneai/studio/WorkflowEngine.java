@@ -80,6 +80,8 @@ public class WorkflowEngine {
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
     private final ExecutorService codeExecutor;
+    /** 子流程嵌套深度，防止 A 调用 B、B 又调用 A 造成无限递归。 */
+    private final ThreadLocal<Integer> subflowDepth = ThreadLocal.withInitial(() -> 0);
 
     public WorkflowEngine(AppService appService, RetrievalService retrievalService, ChatModel chatModel,
                           McpService mcpService, WorkflowRunRepository runRepository,
@@ -103,6 +105,27 @@ public class WorkflowEngine {
     }
 
     public WorkflowRunView run(String tenantId, String appId, String input) {
+        int depth = subflowDepth.get();
+        if (depth >= 3) {
+            throw ApiException.validation("子流程嵌套超过 3 层，请检查是否存在循环调用");
+        }
+        subflowDepth.set(depth + 1);
+        try {
+            return runInternal(tenantId, appId, input);
+        } finally {
+            subflowDepth.set(depth);
+        }
+    }
+
+    /** 断点重跑：用历史运行的输入重新执行，生成新的运行记录。 */
+    public WorkflowRunView replay(String tenantId, String appId, String runId) {
+        WorkflowRunEntity entity = runRepository.findById(runId)
+                .filter(run -> run.getTenantId().equals(tenantId) && run.getAppId().equals(appId))
+                .orElseThrow(() -> ApiException.notFound("运行记录不存在"));
+        return run(tenantId, appId, entity.getInput());
+    }
+
+    private WorkflowRunView runInternal(String tenantId, String appId, String input) {
         AppEntity app = appService.require(tenantId, appId);
         if (!"WORKFLOW".equals(app.getType())) {
             throw ApiException.validation("该应用不是工作流类型");
@@ -288,6 +311,7 @@ public class WorkflowEngine {
             case "USER_SELECT" -> runUserSelect(cfg, vars, input);
             case "LOOP" -> runLoop(cfg, vars, input);
             case "PARALLEL" -> runParallel(cfg, vars, input);
+            case "SUBFLOW" -> runSubflow(cfg, vars, input, tenantId);
             default -> throw ApiException.validation("不支持的节点类型：" + node.type());
         };
     }
@@ -512,6 +536,18 @@ public class WorkflowEngine {
                 .toList();
         String merged = String.join("\n\n", outputs);
         return NodeResult.withVars(merged, Map.of("count", String.valueOf(outputs.size())));
+    }
+
+    private NodeResult runSubflow(Map<String, Object> cfg, Map<String, String> vars, String input,
+                                  String tenantId) {
+        String appId = text(cfg, "appId", "").strip();
+        if (appId.isBlank()) {
+            throw ApiException.validation("子流程节点需要选择目标工作流应用");
+        }
+        String subInput = render(text(cfg, "input", "{{input}}"), vars);
+        WorkflowRunView result = run(tenantId, appId, subInput.isBlank() ? input : subInput);
+        return NodeResult.withVars(result.output(),
+                Map.of("runId", result.id(), "status", result.status()));
     }
 
     private NodeResult runVariableUpdate(Map<String, Object> cfg, Map<String, String> vars) {

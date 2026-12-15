@@ -9,20 +9,24 @@ import com.oneai.contract.studio.StudioDtos.AppShareView;
 import com.oneai.contract.studio.StudioDtos.AppView;
 import com.oneai.contract.studio.StudioDtos.CreateAppShareRequest;
 import com.oneai.contract.studio.StudioDtos.CreateAppRequest;
+import com.oneai.contract.studio.StudioDtos.CreateWorkflowTriggerRequest;
 import com.oneai.contract.studio.StudioDtos.DebugNodeRequest;
 import com.oneai.contract.studio.StudioDtos.OverviewView;
 import com.oneai.contract.studio.StudioDtos.PublishWorkflowRequest;
 import com.oneai.contract.studio.StudioDtos.RunWorkflowRequest;
 import com.oneai.contract.studio.StudioDtos.UpdateAppRequest;
 import com.oneai.contract.studio.StudioDtos.UpdateAppShareRequest;
+import com.oneai.contract.studio.StudioDtos.UpdateWorkflowTriggerRequest;
 import com.oneai.contract.studio.StudioDtos.WorkflowDebugView;
 import com.oneai.contract.studio.StudioDtos.WorkflowRunView;
+import com.oneai.contract.studio.StudioDtos.WorkflowTriggerView;
 import com.oneai.contract.studio.StudioDtos.WorkflowVersionView;
 import com.oneai.studio.AgentChatService;
 import com.oneai.studio.AppService;
 import com.oneai.studio.OverviewService;
 import com.oneai.studio.ShareService;
 import com.oneai.studio.WorkflowEngine;
+import com.oneai.studio.WorkflowTriggerService;
 import com.oneai.studio.WorkflowVersionService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -60,11 +64,13 @@ public class StudioController {
     private final OverviewService overviewService;
     private final ShareService shareService;
     private final WorkflowVersionService versionService;
+    private final WorkflowTriggerService triggerService;
     private final Executor chatStreamExecutor;
 
     public StudioController(AppService appService, WorkflowEngine workflowEngine,
                             AgentChatService agentChatService, OverviewService overviewService,
                             ShareService shareService, WorkflowVersionService versionService,
+                            WorkflowTriggerService triggerService,
                             @Qualifier("chatStreamExecutor") Executor chatStreamExecutor) {
         this.appService = appService;
         this.workflowEngine = workflowEngine;
@@ -72,6 +78,7 @@ public class StudioController {
         this.overviewService = overviewService;
         this.shareService = shareService;
         this.versionService = versionService;
+        this.triggerService = triggerService;
         this.chatStreamExecutor = chatStreamExecutor;
     }
 
@@ -159,6 +166,58 @@ public class StudioController {
                                                  HttpServletRequest servletRequest) {
         return ApiResult.ok(RequestIds.of(servletRequest),
                 workflowEngine.history(AuthContext.tenantId(), appId));
+    }
+
+    @PostMapping("/apps/{appId}/runs/{runId}/replay")
+    public ApiResult<WorkflowRunView> replay(@PathVariable String appId, @PathVariable String runId,
+                                             HttpServletRequest servletRequest) {
+        AuthContext.requireAdmin();
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                workflowEngine.replay(AuthContext.tenantId(), appId, runId));
+    }
+
+    @GetMapping("/apps/{appId}/triggers")
+    public ApiResult<List<WorkflowTriggerView>> triggers(@PathVariable String appId,
+                                                         HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                triggerService.list(AuthContext.tenantId(), appId));
+    }
+
+    @PostMapping("/apps/{appId}/triggers")
+    public ApiResult<WorkflowTriggerView> createTrigger(
+            @PathVariable String appId,
+            @Valid @RequestBody CreateWorkflowTriggerRequest request,
+            HttpServletRequest servletRequest) {
+        AuthContext.requireAdmin();
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                triggerService.create(AuthContext.tenantId(), appId, request));
+    }
+
+    @PutMapping("/apps/{appId}/triggers/{triggerId}")
+    public ApiResult<WorkflowTriggerView> updateTrigger(
+            @PathVariable String appId, @PathVariable String triggerId,
+            @Valid @RequestBody UpdateWorkflowTriggerRequest request,
+            HttpServletRequest servletRequest) {
+        AuthContext.requireAdmin();
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                triggerService.update(AuthContext.tenantId(), appId, triggerId, request));
+    }
+
+    @DeleteMapping("/apps/{appId}/triggers/{triggerId}")
+    public ApiResult<Void> deleteTrigger(@PathVariable String appId, @PathVariable String triggerId,
+                                         HttpServletRequest servletRequest) {
+        AuthContext.requireAdmin();
+        triggerService.delete(AuthContext.tenantId(), appId, triggerId);
+        return ApiResult.ok(RequestIds.of(servletRequest), null);
+    }
+
+    @PostMapping("/apps/{appId}/triggers/{triggerId}/run")
+    public ApiResult<WorkflowRunView> runTrigger(@PathVariable String appId,
+                                                 @PathVariable String triggerId,
+                                                 @Valid @RequestBody(required = false) RunWorkflowRequest request,
+                                                 HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest), triggerService.runNow(
+                AuthContext.tenantId(), appId, triggerId, request == null ? null : request.input()));
     }
 
     @GetMapping("/apps/{appId}/versions")

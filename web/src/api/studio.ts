@@ -12,6 +12,7 @@ import type {
   StudioOverview,
   WorkflowDebugResult,
   WorkflowRun,
+  WorkflowTrigger,
   WorkflowVersion
 } from './types'
 
@@ -50,6 +51,26 @@ export const studioApi = {
   runWorkflow: (appId: string, input: string) =>
     post<WorkflowRun>(`/studio/apps/${appId}/workflow/run`, { input }),
   runs: (appId: string) => get<WorkflowRun[]>(`/studio/apps/${appId}/runs`),
+  replayRun: (appId: string, runId: string) =>
+    post<WorkflowRun>(`/studio/apps/${appId}/runs/${runId}/replay`),
+  triggers: (appId: string) => get<WorkflowTrigger[]>(`/studio/apps/${appId}/triggers`),
+  createTrigger: (appId: string, body: {
+    type: string
+    name?: string
+    intervalMinutes?: number
+    input?: string
+    enabled?: boolean
+  }) => post<WorkflowTrigger>(`/studio/apps/${appId}/triggers`, body),
+  updateTrigger: (appId: string, triggerId: string, body: {
+    name?: string
+    intervalMinutes?: number
+    input?: string
+    enabled?: boolean
+  }) => put<WorkflowTrigger>(`/studio/apps/${appId}/triggers/${triggerId}`, body),
+  deleteTrigger: (appId: string, triggerId: string) =>
+    del<void>(`/studio/apps/${appId}/triggers/${triggerId}`),
+  runTrigger: (appId: string, triggerId: string, input?: string) =>
+    post<WorkflowRun>(`/studio/apps/${appId}/triggers/${triggerId}/run`, { input }),
   debugNode: (appId: string, nodeId: string, input: string) =>
     post<WorkflowDebugResult>(`/studio/apps/${appId}/workflow/debug`, { nodeId, input }),
   versions: (appId: string) => get<WorkflowVersion[]>(`/studio/apps/${appId}/versions`),
