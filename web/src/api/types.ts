@@ -98,6 +98,7 @@ export interface ChunkView {
   question: string | null
   tokenCount: number
   enabled: boolean
+  pageNo: number | null
   createdAt: string
 }
 
@@ -118,6 +119,7 @@ export interface SearchHit {
   question: string | null
   score: number
   source: string
+  pageNo: number | null
 }
 
 export interface SearchResponse {
@@ -146,6 +148,37 @@ export interface Citation {
   documentName: string
   snippet: string
   score: number
+  pageNo: number | null
+}
+
+/** 网页数据源：按周期抓取并在内容变化时增量重建。 */
+export interface WebSource {
+  id: string
+  kbId: string
+  url: string
+  name: string | null
+  intervalMinutes: number
+  documentId: string | null
+  lastStatus: string | null
+  lastError: string | null
+  lastSyncAt: string | null
+  enabled: boolean
+  createdAt: string
+}
+
+/** 标注纠错记录。 */
+export interface KbAnnotation {
+  id: string
+  kbId: string
+  documentId: string
+  chunkId: string
+  question: string | null
+  correction: string
+  note: string | null
+  status: string
+  createdBy: string | null
+  createdAt: string
+  appliedAt: string | null
 }
 
 export interface ApiKeyView {

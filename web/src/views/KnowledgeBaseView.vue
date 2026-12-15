@@ -18,6 +18,10 @@
           <option value="DATASET">普通知识库</option>
           <option value="FOLDER">文件夹</option>
         </select>
+        <select v-model="draft.parentId" class="select" style="max-width: 160px">
+          <option value="">根目录</option>
+          <option v-for="folder in folders" :key="folder.id" :value="folder.id">{{ folder.name }}</option>
+        </select>
         <button class="btn btn-primary" :disabled="busy || !draft.name.trim()" @click="create">创建</button>
         <button class="btn" @click="creating = false">取消</button>
       </div>
@@ -27,27 +31,56 @@
     <div v-else-if="!knowledgeBases.length" class="card empty">
       还没有知识库。点击「新建知识库」，上传文档后即可开始检索。
     </div>
-    <div v-else class="grid-cards">
-      <div v-for="kb in knowledgeBases" :key="kb.id" class="card kb-card">
-        <div class="row">
-          <RouterLink :to="`/knowledge-bases/${kb.id}`" class="kb-name">{{ kb.name }}</RouterLink>
-          <span class="space" />
-          <span class="tag" :class="kb.type === 'FOLDER' ? 'tag-agent' : 'tag-flow'">
-            {{ kb.type === 'FOLDER' ? '文件夹' : '知识库' }}
+
+    <div v-else class="card tree">
+      <div class="tree-head">
+        <span>名称</span>
+        <span>文档 / 分块</span>
+        <span>移动到</span>
+        <span>操作</span>
+      </div>
+      <div
+        v-for="row in visibleRows"
+        :key="row.kb.id"
+        class="tree-row"
+        :style="{ paddingLeft: `${8 + row.depth * 20}px` }"
+      >
+        <div class="tree-name">
+          <button
+            v-if="hasChildren(row.kb.id)"
+            class="tree-toggle"
+            type="button"
+            @click="toggle(row.kb.id)"
+          >{{ collapsed.includes(row.kb.id) ? '▸' : '▾' }}</button>
+          <span v-else class="tree-toggle placeholder" />
+          <span class="tree-icon">{{ row.kb.type === 'FOLDER' ? '📁' : '📄' }}</span>
+          <RouterLink v-if="row.kb.type !== 'FOLDER'" :to="`/knowledge-bases/${row.kb.id}`" class="kb-name">
+            {{ row.kb.name }}
+          </RouterLink>
+          <span v-else class="kb-name folder-name">{{ row.kb.name }}</span>
+          <span class="tag" :class="row.kb.type === 'FOLDER' ? 'tag-agent' : 'tag-flow'">
+            {{ row.kb.type === 'FOLDER' ? '文件夹' : '知识库' }}
           </span>
         </div>
-        <div class="kb-desc">{{ kb.description || '未填写描述' }}</div>
-        <div class="row row-wrap mt-16">
-          <span class="tag">{{ kb.documentCount }} 文档</span>
-          <span class="tag">{{ kb.chunkCount }} 分块</span>
-          <span class="tag">分块 {{ chunkModeLabel(kb.settings?.chunkMode) }}</span>
-          <span class="tag">{{ kb.settings?.trainingMode === 'QA' ? 'QA 训练' : '常规训练' }}</span>
+        <div class="tree-meta muted">
+          {{ row.kb.documentCount }} / {{ row.kb.chunkCount }}
         </div>
-        <div class="row mt-16">
-          <RouterLink :to="`/knowledge-bases/${kb.id}`" class="btn btn-sm btn-primary">打开</RouterLink>
-          <button class="btn btn-sm btn-danger" @click="remove(kb)">删除</button>
-          <span class="space" />
-          <span class="muted">{{ formatTime(kb.updatedAt) }}</span>
+        <div>
+          <select class="select move-select" :value="row.kb.parentId || ''" @change="move(row.kb, $event)">
+            <option value="">根目录</option>
+            <option
+              v-for="folder in folders"
+              :key="folder.id"
+              :value="folder.id"
+              :disabled="folder.id === row.kb.id"
+            >{{ folder.name }}</option>
+          </select>
+        </div>
+        <div class="row">
+          <RouterLink v-if="row.kb.type !== 'FOLDER'" :to="`/knowledge-bases/${row.kb.id}`" class="btn btn-sm btn-primary">
+            打开
+          </RouterLink>
+          <button class="btn btn-sm btn-danger" @click="remove(row.kb)">删除</button>
         </div>
       </div>
     </div>
@@ -55,7 +88,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { kbApi } from '@/api/knowledge'
 import type { KbView } from '@/api/types'
@@ -65,17 +98,54 @@ const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
 const creating = ref(false)
-const draft = reactive({ name: '', description: '', type: 'DATASET' })
+const collapsed = ref<string[]>([])
+const draft = reactive({ name: '', description: '', type: 'DATASET', parentId: '' })
 
-const chunkModeLabels: Record<string, string> = {
-  SIZE: '固定长度',
-  PARAGRAPH: '按段落',
-  CHAR: '按字符',
-  AI: 'AI 语义'
+const folders = computed(() => knowledgeBases.value.filter((kb) => kb.type === 'FOLDER'))
+
+interface TreeRow {
+  kb: KbView
+  depth: number
 }
 
-function chunkModeLabel(mode?: string) {
-  return chunkModeLabels[mode || 'SIZE'] || mode || '固定长度'
+/** 把扁平的知识库列表按 parentId 组织成可折叠的目录树行。 */
+const visibleRows = computed<TreeRow[]>(() => {
+  const byParent = new Map<string, KbView[]>()
+  for (const kb of knowledgeBases.value) {
+    const key = kb.parentId || ''
+    if (!byParent.has(key)) {
+      byParent.set(key, [])
+    }
+    byParent.get(key)!.push(kb)
+  }
+  const rows: TreeRow[] = []
+  const walk = (parentId: string, depth: number) => {
+    for (const kb of byParent.get(parentId) || []) {
+      rows.push({ kb, depth })
+      if (depth < 8 && !collapsed.value.includes(kb.id)) {
+        walk(kb.id, depth + 1)
+      }
+    }
+  }
+  walk('', 0)
+  // 父节点不在当前租户可见范围时兜底展示，避免数据"消失"
+  const shown = new Set(rows.map((row) => row.kb.id))
+  for (const kb of knowledgeBases.value) {
+    if (!shown.has(kb.id)) {
+      rows.push({ kb, depth: 0 })
+    }
+  }
+  return rows
+})
+
+function hasChildren(id: string) {
+  return knowledgeBases.value.some((kb) => kb.parentId === id)
+}
+
+function toggle(id: string) {
+  collapsed.value = collapsed.value.includes(id)
+    ? collapsed.value.filter((item) => item !== id)
+    : [...collapsed.value, id]
 }
 
 async function load() {
@@ -97,12 +167,14 @@ async function create() {
     const created = await kbApi.create({
       name: draft.name.trim(),
       description: draft.description.trim() || undefined,
-      type: draft.type
+      type: draft.type,
+      parentId: draft.parentId || undefined
     })
     knowledgeBases.value = [created, ...knowledgeBases.value]
     creating.value = false
     draft.name = ''
     draft.description = ''
+    draft.parentId = ''
   } catch (err) {
     error.value = (err as Error).message
   } finally {
@@ -110,8 +182,19 @@ async function create() {
   }
 }
 
+async function move(kb: KbView, event: Event) {
+  const target = event.target as HTMLSelectElement
+  try {
+    const updated = await kbApi.move(kb.id, target.value || null)
+    knowledgeBases.value = knowledgeBases.value.map((item) => (item.id === updated.id ? updated : item))
+  } catch (err) {
+    error.value = (err as Error).message
+    await load()
+  }
+}
+
 async function remove(kb: KbView) {
-  if (!window.confirm(`确定删除知识库「${kb.name}」及其全部文档？`)) {
+  if (!window.confirm(`确定删除「${kb.name}」及其全部文档？`)) {
     return
   }
   try {
@@ -122,10 +205,6 @@ async function remove(kb: KbView) {
   }
 }
 
-function formatTime(value: string) {
-  return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '-'
-}
-
 onMounted(load)
 </script>
 
@@ -134,25 +213,88 @@ onMounted(load)
   margin-bottom: 18px;
 }
 
-.kb-card {
-  padding: 16px 18px;
+.tree {
+  padding: 6px 0;
+  overflow-x: auto;
+}
+
+.tree-head {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) 120px 160px 180px;
+  gap: 12px;
+  padding: 10px 16px;
+  font-size: 12px;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.tree-row {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) 120px 160px 180px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid #f1f4f8;
+  font-size: 13px;
+}
+
+.tree-row:last-child {
+  border-bottom: none;
+}
+
+.tree-row:hover {
+  background: #fafbfd;
+}
+
+.tree-name {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tree-toggle {
+  width: 18px;
+  height: 18px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.tree-toggle.placeholder {
+  display: inline-block;
+}
+
+.tree-icon {
+  font-size: 14px;
 }
 
 .kb-name {
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .kb-name:hover {
   color: var(--primary);
 }
 
-.kb-desc {
-  margin-top: 6px;
-  color: var(--text-muted);
+.folder-name {
+  color: #475569;
+}
+
+.tree-meta {
   font-size: 12px;
-  line-height: 1.6;
+}
+
+.move-select {
+  max-width: 150px;
+  height: 30px;
+  font-size: 12px;
 }
 </style>

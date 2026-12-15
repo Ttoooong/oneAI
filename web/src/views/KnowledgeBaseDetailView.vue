@@ -21,6 +21,8 @@
     <div class="tabs">
       <button class="tab" :class="{ active: tab === 'docs' }" @click="tab = 'docs'">文件</button>
       <button class="tab" :class="{ active: tab === 'search' }" @click="tab = 'search'">检索测试</button>
+      <button class="tab" :class="{ active: tab === 'web' }" @click="openWeb">网页同步</button>
+      <button class="tab" :class="{ active: tab === 'annotations' }" @click="openAnnotations">标注纠错</button>
       <button class="tab" :class="{ active: tab === 'settings' }" @click="tab = 'settings'">配置</button>
       <button class="tab" :class="{ active: tab === 'members' }" @click="openMembers">成员</button>
     </div>
@@ -121,14 +123,27 @@
           <div v-for="chunk in chunks" :key="chunk.id" class="chunk-item" :class="{ disabled: !chunk.enabled }">
             <div class="row row-wrap">
               <span class="tag">#{{ chunk.seq + 1 }}</span>
+              <span v-if="chunk.pageNo" class="tag tag-flow">第 {{ chunk.pageNo }} 页</span>
               <span class="tag">{{ chunk.tokenCount }} tokens</span>
               <span v-if="chunk.question" class="tag tag-skill">QA</span>
               <span class="space" />
               <label class="check-row">
                 <input type="checkbox" :checked="chunk.enabled" @change="toggleChunk(chunk)" />启用
               </label>
+              <button class="btn btn-sm" @click="startCorrect(chunk)">纠错</button>
               <button class="btn btn-sm" @click="startEditChunk(chunk)">编辑</button>
               <button class="btn btn-sm btn-danger" @click="removeChunk(chunk)">删除</button>
+            </div>
+            <div v-if="correctingChunkId === chunk.id" class="mt-16 correction-form">
+              <div class="muted">把该分块修正为准确内容，管理员确认后会重建向量。</div>
+              <textarea v-model="correctForm.question" class="textarea mt-16" rows="2" placeholder="用户原始问题（可选）" />
+              <textarea v-model="correctForm.correction" class="textarea mt-16" rows="5" placeholder="修正后的内容" />
+              <div class="row mt-16">
+                <button class="btn btn-primary" :disabled="busy || !correctForm.correction.trim()" @click="submitCorrection(chunk)">
+                  提交纠错
+                </button>
+                <button class="btn" @click="correctingChunkId = ''">取消</button>
+              </div>
             </div>
             <div v-if="chunk.question" class="chunk-question">问：{{ chunk.question }}</div>
             <div v-if="editingChunkId === chunk.id" class="mt-16">
@@ -199,12 +214,88 @@
           <div class="row">
             <span class="tag tag-flow">#{{ index + 1 }}</span>
             <span class="muted">{{ hit.documentName }}</span>
+            <span v-if="hit.pageNo" class="tag">第 {{ hit.pageNo }} 页</span>
             <span class="space" />
             <span class="tag">{{ hit.score.toFixed(4) }}</span>
           </div>
           <div v-if="hit.question" class="chunk-question">问：{{ hit.question }}</div>
           <pre class="chunk-text">{{ hit.content }}</pre>
         </div>
+      </div>
+    </div>
+
+    <!-- 网页同步 -->
+    <div v-if="tab === 'web'" class="card card-pad">
+      <div class="panel-title">网页数据源</div>
+      <p class="muted">按周期抓取网页，内容变化时自动重建同一文档；首次同步会立即入库。</p>
+      <div class="row row-wrap mt-16">
+        <input v-model="webForm.url" class="input" placeholder="https://..." style="max-width: 420px" />
+        <input v-model="webForm.name" class="input" placeholder="名称（可选）" style="max-width: 200px" />
+        <select v-model.number="webForm.intervalMinutes" class="select" style="max-width: 150px">
+          <option :value="30">每 30 分钟</option>
+          <option :value="360">每 6 小时</option>
+          <option :value="1440">每天</option>
+          <option :value="10080">每周</option>
+        </select>
+        <button class="btn btn-primary" :disabled="busy || !webForm.url.trim()" @click="createWebSource">
+          添加数据源
+        </button>
+      </div>
+
+      <div v-if="!webSources.length" class="empty">还没有网页数据源。</div>
+      <table v-else class="mt-16">
+        <thead>
+          <tr>
+            <th>网页</th>
+            <th style="width: 110px">间隔</th>
+            <th style="width: 110px">最近状态</th>
+            <th style="width: 170px">最近同步</th>
+            <th style="width: 180px">操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="source in webSources" :key="source.id">
+            <td>
+              <div class="doc-name">{{ source.name || source.url }}</div>
+              <div class="muted">{{ source.url }}</div>
+              <div v-if="source.lastError" class="doc-error">{{ source.lastError }}</div>
+            </td>
+            <td>{{ intervalLabel(source.intervalMinutes) }}</td>
+            <td>
+              <span class="tag" :class="source.lastStatus === 'FAILED' ? 'tag-failed' : 'tag-ok'">
+                {{ source.lastStatus || '待同步' }}
+              </span>
+            </td>
+            <td class="muted">{{ source.lastSyncAt ? formatTime(source.lastSyncAt) : '-' }}</td>
+            <td class="row">
+              <button class="btn btn-sm btn-primary" :disabled="busy" @click="syncWebSource(source)">立即同步</button>
+              <button class="btn btn-sm btn-danger" @click="removeWebSource(source)">删除</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- 标注纠错 -->
+    <div v-if="tab === 'annotations'" class="card card-pad">
+      <div class="panel-title">标注纠错记录</div>
+      <p class="muted">用户提交的分块纠错，管理员确认后写回分块并重建向量。</p>
+      <div v-if="!annotations.length" class="empty">还没有纠错记录。</div>
+      <div v-for="item in annotations" :key="item.id" class="annotation-item">
+        <div class="row row-wrap">
+          <span class="tag" :class="item.status === 'APPLIED' ? 'tag-ok' : item.status === 'REJECTED' ? 'tag-failed' : 'tag-processing'">
+            {{ item.status }}
+          </span>
+          <span class="muted">分块 {{ item.chunkId.slice(0, 8) }} · {{ formatTime(item.createdAt) }}</span>
+          <span class="space" />
+          <template v-if="item.status === 'PENDING'">
+            <button class="btn btn-sm btn-primary" @click="applyAnnotation(item)">采纳</button>
+            <button class="btn btn-sm" @click="rejectAnnotation(item)">拒绝</button>
+          </template>
+        </div>
+        <div v-if="item.question" class="chunk-question">问：{{ item.question }}</div>
+        <pre class="chunk-text">{{ item.correction }}</pre>
+        <div v-if="item.note" class="muted">备注：{{ item.note }}</div>
       </div>
     </div>
 
@@ -314,7 +405,16 @@ import { onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { uploadFile } from '@/api/client'
 import { kbApi } from '@/api/knowledge'
-import type { ChunkView, DocumentView, KbMember, KbSettings, KbView, SearchHit } from '@/api/types'
+import type {
+  ChunkView,
+  DocumentView,
+  KbAnnotation,
+  KbMember,
+  KbSettings,
+  KbView,
+  SearchHit,
+  WebSource
+} from '@/api/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -342,6 +442,12 @@ const linkUrl = ref('')
 const editingChunkId = ref('')
 const editForm = reactive({ content: '', question: '' })
 const newChunk = reactive({ content: '', question: '' })
+const correctingChunkId = ref('')
+const correctForm = reactive({ question: '', correction: '' })
+
+const webSources = ref<WebSource[]>([])
+const webForm = reactive({ url: '', name: '', intervalMinutes: 1440 })
+const annotations = ref<KbAnnotation[]>([])
 
 const searchForm = reactive({
   query: '',
@@ -628,6 +734,129 @@ async function openMembers() {
   }
 }
 
+async function openWeb() {
+  tab.value = 'web'
+  try {
+    webSources.value = await kbApi.webSources(kbId.value)
+  } catch (err) {
+    error.value = (err as Error).message
+  }
+}
+
+async function createWebSource() {
+  busy.value = true
+  error.value = ''
+  try {
+    const source = await kbApi.createWebSource(kbId.value, {
+      url: webForm.url.trim(),
+      name: webForm.name.trim() || undefined,
+      intervalMinutes: webForm.intervalMinutes
+    })
+    webSources.value = [source, ...webSources.value]
+    webForm.url = ''
+    webForm.name = ''
+    showTip('数据源已创建，可点击「立即同步」立即抓取')
+  } catch (err) {
+    error.value = (err as Error).message
+  } finally {
+    busy.value = false
+  }
+}
+
+async function syncWebSource(source: WebSource) {
+  busy.value = true
+  error.value = ''
+  try {
+    const updated = await kbApi.syncWebSource(kbId.value, source.id)
+    webSources.value = webSources.value.map((item) => (item.id === updated.id ? updated : item))
+    showTip(updated.lastStatus === 'UNCHANGED' ? '内容未变化，已跳过重建' : '同步完成')
+    await refreshAll()
+  } catch (err) {
+    error.value = (err as Error).message
+    webSources.value = await kbApi.webSources(kbId.value)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function removeWebSource(source: WebSource) {
+  if (!window.confirm('确定删除该网页数据源？已入库的文档不会被删除。')) {
+    return
+  }
+  try {
+    await kbApi.deleteWebSource(kbId.value, source.id)
+    webSources.value = webSources.value.filter((item) => item.id !== source.id)
+  } catch (err) {
+    error.value = (err as Error).message
+  }
+}
+
+function intervalLabel(minutes: number) {
+  if (minutes % 10080 === 0) return `${minutes / 10080} 周`
+  if (minutes % 1440 === 0) return `${minutes / 1440} 天`
+  if (minutes % 60 === 0) return `${minutes / 60} 小时`
+  return `${minutes} 分钟`
+}
+
+async function openAnnotations() {
+  tab.value = 'annotations'
+  try {
+    annotations.value = await kbApi.annotations(kbId.value)
+  } catch (err) {
+    error.value = (err as Error).message
+  }
+}
+
+function startCorrect(chunk: ChunkView) {
+  correctingChunkId.value = chunk.id
+  correctForm.question = chunk.question || ''
+  correctForm.correction = chunk.content
+}
+
+async function submitCorrection(chunk: ChunkView) {
+  busy.value = true
+  error.value = ''
+  try {
+    await kbApi.createAnnotation(kbId.value, {
+      chunkId: chunk.id,
+      question: correctForm.question.trim() || undefined,
+      correction: correctForm.correction.trim()
+    })
+    correctingChunkId.value = ''
+    showTip('纠错已提交，等待管理员在「标注纠错」中确认')
+  } catch (err) {
+    error.value = (err as Error).message
+  } finally {
+    busy.value = false
+  }
+}
+
+async function applyAnnotation(item: KbAnnotation) {
+  try {
+    const updated = await kbApi.applyAnnotation(kbId.value, item.id)
+    annotations.value = annotations.value.map((entry) => (entry.id === updated.id ? updated : entry))
+    if (activeDoc.value) {
+      chunks.value = await kbApi.chunks(kbId.value, activeDoc.value.id)
+    }
+    showTip('已采纳纠错，分块与向量已更新')
+  } catch (err) {
+    error.value = (err as Error).message
+  }
+}
+
+async function rejectAnnotation(item: KbAnnotation) {
+  try {
+    const updated = await kbApi.rejectAnnotation(kbId.value, item.id)
+    annotations.value = annotations.value.map((entry) => (entry.id === updated.id ? updated : entry))
+  } catch (err) {
+    error.value = (err as Error).message
+  }
+}
+
+function formatTime(value: string) {
+  return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '-'
+}
+
 async function addMember() {
   busy.value = true
   try {
@@ -832,5 +1061,18 @@ onMounted(load)
 .hit:last-child {
   border-bottom: none;
   margin-bottom: 0;
+}
+
+.annotation-item {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  margin-top: 12px;
+  background: #fafbfc;
+}
+
+.correction-form {
+  border-top: 1px dashed var(--border);
+  padding-top: 12px;
 }
 </style>

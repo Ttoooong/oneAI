@@ -21,6 +21,52 @@ public final class TextExtractor {
     private TextExtractor() {
     }
 
+    /** 分页文本：{@code pageNo} 为 PDF 页码（从 1 开始），其他格式为空。 */
+    public record PageText(Integer pageNo, String text) {
+    }
+
+    /** 图片没有可提取文本，入库时生成占位分块供人工补录描述。 */
+    public static boolean isImage(String filename, String contentType) {
+        String lower = filename == null ? "" : filename.toLowerCase();
+        return lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+                || lower.endsWith(".webp") || lower.endsWith(".gif") || lower.endsWith(".bmp")
+                || (contentType != null && contentType.toLowerCase().startsWith("image/"));
+    }
+
+    /**
+     * 按页提取文本。PDF 逐页返回，用于页码级引用；其他格式退化为单页。
+     */
+    public static java.util.List<PageText> extractPages(String filename, String contentType, byte[] bytes) {
+        String lower = filename == null ? "" : filename.toLowerCase();
+        if (!lower.endsWith(".pdf") && (contentType == null || !contentType.contains("pdf"))) {
+            return java.util.List.of(new PageText(null, extract(filename, contentType, bytes)));
+        }
+        try (org.apache.pdfbox.pdmodel.PDDocument document =
+                     org.apache.pdfbox.pdmodel.PDDocument.load(bytes)) {
+            org.apache.pdfbox.text.PDFTextStripper stripper = new org.apache.pdfbox.text.PDFTextStripper();
+            stripper.setSortByPosition(true);
+            java.util.List<PageText> pages = new java.util.ArrayList<>();
+            for (int page = 1; page <= document.getNumberOfPages(); page++) {
+                stripper.setStartPage(page);
+                stripper.setEndPage(page);
+                String text = stripper.getText(document);
+                if (text != null && !text.isBlank()) {
+                    pages.add(new PageText(page, text.replaceAll("\\n{3,}", "\n\n").strip()));
+                }
+            }
+            if (pages.isEmpty()) {
+                throw new com.oneai.common.error.ApiException(
+                        com.oneai.common.error.ErrorType.VALIDATION, "PDF 未提取到文本，可能是扫描件，请先做 OCR");
+            }
+            return pages;
+        } catch (com.oneai.common.error.ApiException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new com.oneai.common.error.ApiException(
+                    com.oneai.common.error.ErrorType.VALIDATION, "PDF 解析失败：" + ex.getMessage());
+        }
+    }
+
     public static String extract(String filename, String contentType, byte[] bytes) {
         String lower = filename == null ? "" : filename.toLowerCase();
         if (lower.endsWith(".docx")) {

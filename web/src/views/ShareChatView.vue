@@ -43,6 +43,7 @@
               <div v-for="(cite, citeIndex) in msg.citations" :key="citeIndex" class="citation">
                 <span class="cite-index">[{{ citeIndex + 1 }}]</span>
                 <span>{{ cite.documentName }}</span>
+                <span v-if="cite.pageNo" class="muted">第 {{ cite.pageNo }} 页</span>
                 <span class="muted">相似度 {{ cite.score.toFixed(3) }}</span>
               </div>
             </div>

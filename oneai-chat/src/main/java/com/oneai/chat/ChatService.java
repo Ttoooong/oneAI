@@ -180,7 +180,7 @@ public class ChatService {
         int index = 1;
         for (var hit : hits) {
             citations.add(new Citation(hit.chunkId(), hit.documentId(), hit.documentName(),
-                    snippet(hit.content()), hit.score()));
+                    snippet(hit.content()), hit.score(), hit.pageNo()));
             context.append("[资料").append(index++).append("] 文档《").append(hit.documentName())
                     .append("》：\n").append(hit.content()).append("\n\n");
         }

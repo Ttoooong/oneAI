@@ -113,7 +113,7 @@ public class RetrievalService {
             }
             hits.add(new SearchHit(chunk.getId(), chunk.getDocumentId(),
                     documentNames.getOrDefault(chunk.getDocumentId(), "未知文档"),
-                    chunk.getContent(), chunk.getQuestion(), entry.getValue(), mode));
+                    chunk.getContent(), chunk.getQuestion(), entry.getValue(), mode, chunk.getPageNo()));
         }
         hits.sort((a, b) -> Double.compare(b.score(), a.score()));
 

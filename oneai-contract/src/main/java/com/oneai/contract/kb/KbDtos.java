@@ -99,6 +99,7 @@ public final class KbDtos {
             String question,
             int tokenCount,
             boolean enabled,
+            Integer pageNo,
             Instant createdAt) {
     }
 
@@ -125,7 +126,8 @@ public final class KbDtos {
             String content,
             String question,
             double score,
-            String source) {
+            String source,
+            Integer pageNo) {
     }
 
     public record SearchResponse(List<SearchHit> hits, String mode, long durationMs) {
@@ -155,5 +157,49 @@ public final class KbDtos {
             Instant createdAt,
             Instant startedAt,
             Instant finishedAt) {
+    }
+
+    /** 网页数据源：按周期抓取并在内容变化时增量重建该文档。 */
+    public record WebSourceView(
+            String id,
+            String kbId,
+            String url,
+            String name,
+            int intervalMinutes,
+            String documentId,
+            String lastStatus,
+            String lastError,
+            Instant lastSyncAt,
+            boolean enabled,
+            Instant createdAt) {
+    }
+
+    public record CreateWebSourceRequest(
+            @NotBlank @Size(max = 1024) String url,
+            @Size(max = 256) String name,
+            Integer intervalMinutes,
+            String folderId) {
+    }
+
+    /** 标注纠错：用户对分块的修正，管理员确认后回流到训练数据。 */
+    public record AnnotationView(
+            String id,
+            String kbId,
+            String documentId,
+            String chunkId,
+            String question,
+            String correction,
+            String note,
+            String status,
+            String createdBy,
+            Instant createdAt,
+            Instant appliedAt) {
+    }
+
+    public record CreateAnnotationRequest(
+            @NotBlank String chunkId,
+            @Size(max = 1000) String question,
+            @NotBlank String correction,
+            @Size(max = 500) String note) {
     }
 }

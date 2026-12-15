@@ -188,11 +188,117 @@ public class KbService {
         FileEntity file = fileRepository.findByIdAndTenantId(fileId, tenantId)
                 .orElseThrow(() -> ApiException.notFound("文件不存在"));
         byte[] bytes = objectStorage.get(tenantId, file.getObjectKey());
-        String content = TextExtractor.extract(file.getFilename(), file.getContentType(), bytes);
+        if (TextExtractor.isImage(file.getFilename(), file.getContentType())) {
+            // 图片无法直接抽取文本，生成占位分块供人工补录描述，避免上传后直接失败。
+            String placeholder = "图片文件：" + file.getFilename()
+                    + "\n（当前未配置多模态解析，请在分块中补充图片描述后重新训练）";
+            return ingest(tenantId, userId, kb, file.getFilename(), placeholder, "IMAGE", file.getId(),
+                    folderId, tags);
+        }
+        List<TextExtractor.PageText> pages =
+                TextExtractor.extractPages(file.getFilename(), file.getContentType(), bytes);
+        String content;
+        if (pages.size() == 1 && pages.get(0).pageNo() == null) {
+            content = pages.get(0).text();
+        } else {
+            StringBuilder sb = new StringBuilder();
+            for (TextExtractor.PageText page : pages) {
+                sb.append("\n\n<!--page:").append(page.pageNo()).append("-->\n\n").append(page.text());
+            }
+            content = sb.toString().strip();
+        }
         if (content.isBlank()) {
             throw ApiException.validation("文件内容为空或无法解析出文本");
         }
         return ingest(tenantId, userId, kb, file.getFilename(), content, "FILE", file.getId(), folderId, tags);
+    }
+
+    /**
+     * 网页数据源同步：首次创建文档，之后更新同一文档并按需重建，内容未变化时由调用方跳过。
+     */
+    public DocumentView upsertWebDocument(String tenantId, String userId, String kbId, String name,
+                                          String content, String documentId) {
+        KnowledgeBaseEntity kb = require(tenantId, kbId);
+        if (documentId == null || documentId.isBlank()) {
+            return ingest(tenantId, userId, kb, name, content, "WEBSITE", null, null, List.of());
+        }
+        KbDocumentEntity document = documentRepository.findByIdAndTenantId(documentId, tenantId)
+                .orElse(null);
+        if (document == null) {
+            return ingest(tenantId, userId, kb, name, content, "WEBSITE", null, null, List.of());
+        }
+        vectorStore.deleteByDocument(tenantId, document.getId());
+        chunkRepository.deleteByTenantIdAndDocumentId(tenantId, document.getId());
+        document.setName(name);
+        document.setRawContent(content);
+        document.setCharCount(content.length());
+        document.setChunkCount(0);
+        document.setStatus("PROCESSING");
+        document.setErrorMessage(null);
+        document.setUpdatedAt(Instant.now());
+        documentRepository.save(document);
+        try {
+            train(tenantId, userId, kb, document, readSettings(kb.getSettings()));
+            document.setStatus("READY");
+        } catch (RuntimeException ex) {
+            document.setStatus("FAILED");
+            document.setErrorMessage(truncate(ex.getMessage(), 1000));
+            documentRepository.save(document);
+            throw ex;
+        }
+        document.setUpdatedAt(Instant.now());
+        documentRepository.save(document);
+        return toDocumentView(document);
+    }
+
+    /** 目录移动：只允许挂到文件夹下，并拒绝形成环。 */
+    @Transactional
+    public KbView move(String tenantId, String kbId, String parentId) {
+        KnowledgeBaseEntity entity = require(tenantId, kbId);
+        String target = parentId == null || parentId.isBlank() ? null : parentId.strip();
+        if (target != null) {
+            if (target.equals(kbId)) {
+                throw ApiException.validation("不能移动到自身");
+            }
+            KnowledgeBaseEntity parent = require(tenantId, target);
+            if (!"FOLDER".equals(parent.getType())) {
+                throw ApiException.validation("只能移动到文件夹");
+            }
+            // 沿父链向上检查，避免把文件夹挂到自己的子孙节点下。
+            String cursor = parent.getParentId();
+            int guard = 0;
+            while (cursor != null && guard++ < 50) {
+                if (cursor.equals(kbId)) {
+                    throw ApiException.validation("不能移动到自己的子目录");
+                }
+                cursor = kbRepository.findByIdAndTenantId(cursor, tenantId)
+                        .map(KnowledgeBaseEntity::getParentId).orElse(null);
+            }
+        }
+        entity.setParentId(target);
+        entity.setUpdatedAt(Instant.now());
+        kbRepository.save(entity);
+        return toView(entity,
+                documentRepository.countByTenantIdAndKbId(tenantId, kbId),
+                chunkRepository.countByTenantIdAndKbId(tenantId, kbId));
+    }
+
+    /** 标注纠错回流：用人工修正替换分块内容并重建向量。 */
+    @Transactional
+    public void applyAnnotation(String tenantId, String kbId, String chunkId, String question,
+                                String correction) {
+        require(tenantId, kbId);
+        KbChunkEntity chunk = chunkRepository.findById(chunkId)
+                .filter(item -> item.getTenantId().equals(tenantId) && item.getKbId().equals(kbId))
+                .orElseThrow(() -> ApiException.notFound("分块不存在"));
+        if (question != null && !question.isBlank()) {
+            chunk.setQuestion(question.strip());
+        }
+        chunk.setContent(correction);
+        chunk.setTokenCount(TokenCounter.estimate(correction));
+        chunk.setUpdatedAt(Instant.now());
+        chunkRepository.save(chunk);
+        reindexChunk(chunk);
     }
 
     /** 链接入库：抓取网页正文后走同样的训练链路。 */
@@ -273,10 +379,11 @@ public class KbService {
 
     private void train(String tenantId, String userId, KnowledgeBaseEntity kb, KbDocumentEntity document,
                        KbSettings settings) {
-        List<String> pieces = split(document.getRawContent(), settings);
-        if (pieces.isEmpty()) {
+        List<PageChunk> pageChunks = splitPages(document.getRawContent(), settings);
+        if (pageChunks.isEmpty()) {
             throw ApiException.validation("内容为空，无法入库");
         }
+        List<String> pieces = pageChunks.stream().map(PageChunk::text).toList();
 
         List<String> questions = "QA".equalsIgnoreCase(settings.trainingMode())
                 ? generateQuestions(pieces)
@@ -308,6 +415,7 @@ public class KbService {
             chunk.setQuestion(questions.size() > i ? questions.get(i) : null);
             chunk.setTokenCount(tokens);
             chunk.setEnabled(true);
+            chunk.setPageNo(pageChunks.get(i).pageNo());
             chunk.setCreatedAt(Instant.now());
             chunk.setUpdatedAt(Instant.now());
             chunks.add(chunk);
@@ -331,6 +439,45 @@ public class KbService {
         usage.setCompletionTokens(0);
         usage.setCreatedAt(Instant.now());
         usageRepository.save(usage);
+    }
+
+    private record PageChunk(Integer pageNo, String text) {
+    }
+
+    private static final Pattern PAGE_MARKER = Pattern.compile("<!--page:(\\d+)-->");
+
+    /**
+     * 分页切分：PDF 入库时正文带页码标记，按页切块以便引用能精确到页码。
+     * 非分页内容退化为普通切分，页码为空。
+     */
+    private List<PageChunk> splitPages(String content, KbSettings settings) {
+        List<PageChunk> result = new ArrayList<>();
+        Matcher matcher = PAGE_MARKER.matcher(content == null ? "" : content);
+        if (!matcher.find()) {
+            for (String piece : split(content, settings)) {
+                result.add(new PageChunk(null, piece));
+            }
+            return result;
+        }
+        matcher.reset();
+        Integer currentPage = null;
+        int last = 0;
+        while (matcher.find()) {
+            addPageSegments(result, currentPage, content.substring(last, matcher.start()), settings);
+            currentPage = Integer.parseInt(matcher.group(1));
+            last = matcher.end();
+        }
+        addPageSegments(result, currentPage, content.substring(last), settings);
+        return result;
+    }
+
+    private void addPageSegments(List<PageChunk> target, Integer pageNo, String text, KbSettings settings) {
+        if (text == null || text.isBlank()) {
+            return;
+        }
+        for (String piece : split(text, settings)) {
+            target.add(new PageChunk(pageNo, piece));
+        }
     }
 
     /** 分块策略：按大小、按段落、按字符、AI 语义合并。 */
@@ -724,7 +871,8 @@ public class KbService {
 
     private static ChunkView toChunkView(KbChunkEntity chunk) {
         return new ChunkView(chunk.getId(), chunk.getDocumentId(), chunk.getSeq(), chunk.getContent(),
-                chunk.getQuestion(), chunk.getTokenCount(), chunk.isEnabled(), chunk.getCreatedAt());
+                chunk.getQuestion(), chunk.getTokenCount(), chunk.isEnabled(), chunk.getPageNo(),
+                chunk.getCreatedAt());
     }
 
     private static String truncate(String value, int max) {

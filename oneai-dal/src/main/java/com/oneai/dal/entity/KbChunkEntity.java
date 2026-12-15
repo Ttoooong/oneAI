@@ -50,6 +50,10 @@ public class KbChunkEntity {
     @Column(name = "token_count", nullable = false)
     private int tokenCount;
 
+    /** PDF 等分页文档的页码，从 1 开始；非分页文档为空。 */
+    @Column(name = "page_no")
+    private Integer pageNo;
+
     /** 停用的分块不参与检索，便于人工清理噪声数据。 */
     @Column(nullable = false)
     private boolean enabled;

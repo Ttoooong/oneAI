@@ -26,7 +26,7 @@ public final class ChatDtos {
     }
 
     public record Citation(String chunkId, String documentId, String documentName,
-                            String snippet, double score) {
+                            String snippet, double score, Integer pageNo) {
     }
 
     /** 对话日志：一次问答的完整记录，用于排障、评估与反馈闭环。 */
