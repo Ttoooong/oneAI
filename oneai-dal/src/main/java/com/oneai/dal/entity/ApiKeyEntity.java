@@ -36,6 +36,17 @@ public class ApiKeyEntity {
     @Column(name = "key_hash", nullable = false, unique = true, length = 64)
     private String keyHash;
 
+    /** 逗号分隔的作用域；为空表示不限制。 */
+    @Column(length = 128)
+    private String scopes;
+
+    @Column(name = "expires_at")
+    private Instant expiresAt;
+
+    /** 兼容历史数据：null 视为启用。 */
+    @Column
+    private Boolean enabled;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 

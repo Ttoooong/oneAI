@@ -215,6 +215,37 @@ public class WorkflowEngine {
     }
 
     /**
+     * 单节点调试：只执行指定节点，不落库、不推进后续节点，用于编辑画布时快速验证配置。
+     */
+    public com.oneai.contract.studio.StudioDtos.WorkflowDebugView debug(String tenantId, String appId,
+                                                                        String nodeId, String input) {
+        AppEntity app = appService.require(tenantId, appId);
+        if (!"WORKFLOW".equals(app.getType())) {
+            throw ApiException.validation("该应用不是工作流类型");
+        }
+        Map<String, Object> config = appService.readJson(app.getConfig());
+        WorkflowNode node = nodes(config).stream()
+                .filter(item -> item.id().equals(nodeId))
+                .findFirst()
+                .orElseThrow(() -> ApiException.notFound("节点不存在"));
+        String runInput = input == null ? "" : input;
+        Map<String, String> vars = new HashMap<>();
+        vars.put("input", runInput);
+        readAppVariables(config).forEach((key, value) -> vars.put("global." + key, value));
+
+        long begin = System.currentTimeMillis();
+        NodeResult result = executeNode(node, vars, runInput, tenantId, config);
+        int duration = (int) (System.currentTimeMillis() - begin);
+
+        Map<String, String> outputs = new LinkedHashMap<>();
+        outputs.put(node.id() + ".text", result.output());
+        result.vars().forEach((key, value) -> outputs.put(node.id() + "." + key, value));
+        outputs.putAll(result.writes());
+        return new com.oneai.contract.studio.StudioDtos.WorkflowDebugView(node.id(), node.type(), node.name(),
+                result.output(), outputs, duration);
+    }
+
+    /**
      * 节点执行结果。{@code vars} 会写入 {@code 节点ID.字段}；
      * {@code writes} 直接写入全局变量表；{@code branch} 决定后续走哪条出边。
      */

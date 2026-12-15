@@ -53,13 +53,20 @@ public class AuthFilter extends OncePerRequestFilter {
                                     FilterChain filterChain) throws ServletException, IOException {
         String authorization = request.getHeader("Authorization");
         if (authorization == null || !authorization.startsWith("Bearer ")) {
-            unauthorized(request, response);
+            writeError(request, response, HttpServletResponse.SC_UNAUTHORIZED,
+                    ApiError.of("UNAUTHORIZED", "未认证或登录已过期"));
             return;
         }
         String token = authorization.substring("Bearer ".length()).strip();
         Optional<AuthenticatedUser> principal = resolve(token);
         if (principal.isEmpty()) {
-            unauthorized(request, response);
+            writeError(request, response, HttpServletResponse.SC_UNAUTHORIZED,
+                    ApiError.of("UNAUTHORIZED", "未认证或登录已过期"));
+            return;
+        }
+        if (!scopeAllowed(principal.get(), request.getRequestURI())) {
+            writeError(request, response, HttpServletResponse.SC_FORBIDDEN,
+                    ApiError.of("FORBIDDEN", "API Key 无权访问该接口"));
             return;
         }
         AuthContext.set(principal.get());
@@ -81,14 +88,40 @@ public class AuthFilter extends OncePerRequestFilter {
         }
     }
 
-    private void unauthorized(HttpServletRequest request, HttpServletResponse response) throws IOException {
+    /** API Key 作用域校验：未配置作用域的密钥不限制访问范围。 */
+    private static boolean scopeAllowed(AuthenticatedUser user, String path) {
+        if (!user.viaApiKey() || user.scopes().isEmpty()) {
+            return true;
+        }
+        String required = requiredScope(path);
+        return required == null || user.scopes().contains(required);
+    }
+
+    private static String requiredScope(String path) {
+        if (path.startsWith("/api/v1/chat")) {
+            return "chat";
+        }
+        if (path.startsWith("/api/v1/knowledge-bases") || path.startsWith("/api/v1/files")) {
+            return "kb";
+        }
+        if (path.startsWith("/api/v1/studio") || path.equals("/mcp")) {
+            return "studio";
+        }
+        if (path.startsWith("/api/v1/usage") || path.startsWith("/api/v1/api-keys")
+                || path.startsWith("/api/v1/tenant")) {
+            return "admin";
+        }
+        return null;
+    }
+
+    private void writeError(HttpServletRequest request, HttpServletResponse response, int status,
+                            ApiError error) throws IOException {
         Object id = request.getAttribute(RequestIdFilter.ATTRIBUTE);
         String requestId = id == null ? UUID.randomUUID().toString() : id.toString();
-        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        response.setStatus(status);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
-        ApiResult<Void> body = ApiResult.fail(requestId,
-                ApiError.of("UNAUTHORIZED", "未认证或登录已过期"));
+        ApiResult<Void> body = ApiResult.fail(requestId, error);
         objectMapper.writeValue(response.getOutputStream(), body);
     }
 }

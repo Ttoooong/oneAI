@@ -136,6 +136,33 @@ public final class StudioDtos {
             Instant startedAt) {
     }
 
+    /** 工作流版本：发布时保存当前画布快照。 */
+    public record WorkflowVersionView(
+            String id,
+            String appId,
+            int version,
+            String note,
+            String createdBy,
+            Instant createdAt) {
+    }
+
+    public record PublishWorkflowRequest(@Size(max = 200) String note) {
+    }
+
+    public record WorkflowDebugView(
+            String nodeId,
+            String nodeType,
+            String nodeName,
+            String output,
+            Map<String, String> vars,
+            int durationMs) {
+    }
+
+    public record DebugNodeRequest(
+            @NotBlank String nodeId,
+            @Size(max = 20000) String input) {
+    }
+
     public record AgentChatMessage(String role, String content) {
     }
 

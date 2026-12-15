@@ -32,6 +32,23 @@ public final class AuthDtos {
     public record MeView(UserView user, TenantView tenant) {
     }
 
+    public record MemberView(
+            String id,
+            String userId,
+            String email,
+            String displayName,
+            String role,
+            java.time.Instant createdAt) {
+    }
+
+    public record InviteMemberRequest(
+            @NotBlank @Email String email,
+            @Size(max = 16) String role) {
+    }
+
+    public record UpdateMemberRoleRequest(@NotBlank @Size(max = 16) String role) {
+    }
+
     private AuthDtos() {
     }
 }

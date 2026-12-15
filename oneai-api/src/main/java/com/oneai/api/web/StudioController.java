@@ -9,16 +9,21 @@ import com.oneai.contract.studio.StudioDtos.AppShareView;
 import com.oneai.contract.studio.StudioDtos.AppView;
 import com.oneai.contract.studio.StudioDtos.CreateAppShareRequest;
 import com.oneai.contract.studio.StudioDtos.CreateAppRequest;
+import com.oneai.contract.studio.StudioDtos.DebugNodeRequest;
 import com.oneai.contract.studio.StudioDtos.OverviewView;
+import com.oneai.contract.studio.StudioDtos.PublishWorkflowRequest;
 import com.oneai.contract.studio.StudioDtos.RunWorkflowRequest;
 import com.oneai.contract.studio.StudioDtos.UpdateAppRequest;
 import com.oneai.contract.studio.StudioDtos.UpdateAppShareRequest;
+import com.oneai.contract.studio.StudioDtos.WorkflowDebugView;
 import com.oneai.contract.studio.StudioDtos.WorkflowRunView;
+import com.oneai.contract.studio.StudioDtos.WorkflowVersionView;
 import com.oneai.studio.AgentChatService;
 import com.oneai.studio.AppService;
 import com.oneai.studio.OverviewService;
 import com.oneai.studio.ShareService;
 import com.oneai.studio.WorkflowEngine;
+import com.oneai.studio.WorkflowVersionService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.io.IOException;
@@ -54,17 +59,19 @@ public class StudioController {
     private final AgentChatService agentChatService;
     private final OverviewService overviewService;
     private final ShareService shareService;
+    private final WorkflowVersionService versionService;
     private final Executor chatStreamExecutor;
 
     public StudioController(AppService appService, WorkflowEngine workflowEngine,
                             AgentChatService agentChatService, OverviewService overviewService,
-                            ShareService shareService,
+                            ShareService shareService, WorkflowVersionService versionService,
                             @Qualifier("chatStreamExecutor") Executor chatStreamExecutor) {
         this.appService = appService;
         this.workflowEngine = workflowEngine;
         this.agentChatService = agentChatService;
         this.overviewService = overviewService;
         this.shareService = shareService;
+        this.versionService = versionService;
         this.chatStreamExecutor = chatStreamExecutor;
     }
 
@@ -152,6 +159,39 @@ public class StudioController {
                                                  HttpServletRequest servletRequest) {
         return ApiResult.ok(RequestIds.of(servletRequest),
                 workflowEngine.history(AuthContext.tenantId(), appId));
+    }
+
+    @GetMapping("/apps/{appId}/versions")
+    public ApiResult<List<WorkflowVersionView>> versions(@PathVariable String appId,
+                                                         HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                versionService.list(AuthContext.tenantId(), appId));
+    }
+
+    @PostMapping("/apps/{appId}/versions")
+    public ApiResult<WorkflowVersionView> publish(@PathVariable String appId,
+                                                  @Valid @RequestBody(required = false)
+                                                  PublishWorkflowRequest request,
+                                                  HttpServletRequest servletRequest) {
+        AuthContext.requireAdmin();
+        return ApiResult.ok(RequestIds.of(servletRequest), versionService.publish(
+                AuthContext.tenantId(), AuthContext.userId(), appId, request == null ? null : request.note()));
+    }
+
+    @PostMapping("/apps/{appId}/versions/{versionId}/restore")
+    public ApiResult<AppView> restore(@PathVariable String appId, @PathVariable String versionId,
+                                      HttpServletRequest servletRequest) {
+        AuthContext.requireAdmin();
+        return ApiResult.ok(RequestIds.of(servletRequest), versionService.restore(
+                AuthContext.tenantId(), AuthContext.userId(), appId, versionId));
+    }
+
+    @PostMapping("/apps/{appId}/workflow/debug")
+    public ApiResult<WorkflowDebugView> debug(@PathVariable String appId,
+                                              @Valid @RequestBody DebugNodeRequest request,
+                                              HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest), workflowEngine.debug(
+                AuthContext.tenantId(), appId, request.nodeId(), request.input()));
     }
 
     @PostMapping(value = "/apps/{appId}/completions", produces = MediaType.TEXT_EVENT_STREAM_VALUE)

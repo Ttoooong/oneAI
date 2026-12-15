@@ -10,4 +10,6 @@ public interface TenantMemberRepository extends JpaRepository<TenantMemberEntity
     Optional<TenantMemberEntity> findByTenantIdAndUserId(String tenantId, String userId);
 
     List<TenantMemberEntity> findByUserId(String userId);
+
+    List<TenantMemberEntity> findByTenantId(String tenantId);
 }
