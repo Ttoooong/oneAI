@@ -25,8 +25,14 @@
           <div class="usage-label">请求数</div>
           <div class="usage-value">{{ summary.requestCount.toLocaleString() }}</div>
         </div>
+        <div class="usage-item">
+          <div class="usage-label">总成本</div>
+          <div class="usage-value">{{ summary.totalCost.toFixed(6) }}</div>
+        </div>
       </div>
-      <p class="usage-since">统计区间：近 {{ windowDays }} 天</p>
+      <p class="usage-since">
+        统计区间：近 {{ windowDays }} 天 · 其中 {{ summary.estimatedCount }} 次 token 为本地估算
+      </p>
     </section>
 
     <section class="card card-pad">
@@ -78,6 +84,8 @@
             <th>模型</th>
             <th>输入</th>
             <th>输出</th>
+            <th>成本</th>
+            <th>来源</th>
           </tr>
         </thead>
         <tbody>
@@ -87,6 +95,12 @@
             <td class="muted">{{ item.model }}</td>
             <td>{{ item.promptTokens }}</td>
             <td>{{ item.completionTokens }}</td>
+            <td>{{ Number(item.cost || 0).toFixed(6) }}</td>
+            <td>
+              <span class="tag" :class="item.estimated ? '' : 'tag-ready'">
+                {{ item.estimated ? '估算' : '上游' }}
+              </span>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -107,6 +121,8 @@ const summary = ref<UsageResponse['summary']>({
   completionTokens: 0,
   totalTokens: 0,
   requestCount: 0,
+  totalCost: 0,
+  estimatedCount: 0,
   since: ''
 })
 const windowDays = ref(30)
@@ -174,7 +190,7 @@ function formatTime(value: string) {
 
 .usage-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 12px;
 }
 

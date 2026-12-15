@@ -1,6 +1,6 @@
 # oneAI 商业 AI 平台底座 · 总体规划
 
-> 状态：M1 进行中
+> 状态：M2 完成（模型网关 / 路由熔断 / 计费 / 审计），M3 进行中
 > 技术基线：Spring Boot 3.5.16 / Java 21 / Spring AI 1.1.8 / Vue 3 SPA / Neo4j 5
 > 仓库策略：在现有 oneAI 仓库内重构，保留知识库与编排资产，逐步替换 AI 接入层
 
@@ -114,6 +114,7 @@ M1 **不拆模块**，先在既有模块内演进，M2 再按边界拆分。
 | `oneai-contract` | DTO | 新增 Agent/工具/图谱 DTO |
 | `oneai-dal` | JPA 实体、仓储、对象存储 | 新增路由、配额、审计、Agent 运行表 |
 | `oneai-ai` | 端口 + Spring AI 适配 + ReAct 运行时 | 拆出 `oneai-model-gateway` |
+| **新增** `oneai-model-gateway` | 供应商目录、路由熔断、计费、用量 | 网关能力持续增强 |
 | `oneai-kb` | RAG 管道（保留） | 增加图谱增强检索 |
 | `oneai-chat` | 会话与流式对话 | 不变 |
 | `oneai-studio` | 工作流、Agent、MCP、技能 | 拆出 `oneai-orchestration` / `oneai-mcp` / `oneai-skill` |

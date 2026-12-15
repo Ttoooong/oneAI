@@ -143,6 +143,8 @@ export interface UsageSummary {
   totalTokens: number
   requestCount: number
   since: string
+  totalCost: number
+  estimatedCount: number
 }
 
 export interface UsageItem {
@@ -151,12 +153,76 @@ export interface UsageItem {
   model: string
   promptTokens: number
   completionTokens: number
+  cost: number
+  estimated: boolean
+  requestId: string | null
   createdAt: string
 }
 
 export interface UsageResponse {
   summary: UsageSummary
   items: UsageItem[]
+}
+
+/** 模型目录与路由。 */
+export interface ModelProvider {
+  id: string
+  name: string
+  protocol: string
+  baseUrl: string | null
+  hasCredential: boolean
+  enabled: boolean
+  createdAt: string
+}
+
+export interface ModelDefinition {
+  id: string
+  providerId: string
+  providerName: string
+  modelKey: string
+  displayName: string
+  capability: string
+  contextWindow: number
+  inputPricePerMillion: number | null
+  outputPricePerMillion: number | null
+  enabled: boolean
+  createdAt: string
+}
+
+export interface RouteTarget {
+  modelId: string
+  priority: number
+  weight: number
+}
+
+export interface ModelRoute {
+  id: string
+  alias: string
+  strategy: string
+  targets: RouteTarget[]
+  enabled: boolean
+  createdAt: string
+}
+
+export interface ModelCatalog {
+  providers: ModelProvider[]
+  definitions: ModelDefinition[]
+  routes: ModelRoute[]
+}
+
+export interface AuditLogItem {
+  id: string
+  actorId: string | null
+  action: string
+  resource: string
+  resourceId: string | null
+  requestId: string | null
+  detail: string | null
+  createdAt: string
+}
+
+export interface AuditLogResponse {
+  items: AuditLogItem[]
 }
 
 /** 编排平台：应用、工作流、Agent、MCP、技能。 */

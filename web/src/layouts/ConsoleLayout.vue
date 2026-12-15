@@ -81,7 +81,11 @@ const groups = [
   },
   {
     title: '开发者',
-    items: [{ to: '/api-keys', label: 'API Key 与用量', icon: 'K' }]
+    items: [
+      { to: '/models', label: '模型路由', icon: '模' },
+      { to: '/api-keys', label: 'API Key 与用量', icon: 'K' },
+      { to: '/audit', label: '审计日志', icon: '审' }
+    ]
   }
 ]
 

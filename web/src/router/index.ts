@@ -99,6 +99,18 @@ const routes: RouteRecordRaw[] = [
         name: 'api-keys',
         component: () => import('@/views/ApiKeyView.vue'),
         meta: { title: 'API Key 与用量' }
+      },
+      {
+        path: 'models',
+        name: 'models',
+        component: () => import('@/views/ModelCatalogView.vue'),
+        meta: { title: '模型路由' }
+      },
+      {
+        path: 'audit',
+        name: 'audit',
+        component: () => import('@/views/AuditView.vue'),
+        meta: { title: '审计日志' }
       }
     ]
   },
