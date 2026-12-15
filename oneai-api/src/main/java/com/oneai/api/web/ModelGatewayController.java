@@ -3,6 +3,7 @@ package com.oneai.api.web;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.oneai.account.ApiKeyService;
+import com.oneai.account.AuditService;
 import com.oneai.account.AuthenticatedUser;
 import com.oneai.ai.EmbeddingModel;
 import com.oneai.ai.ModelMessage;
@@ -50,10 +51,12 @@ public class ModelGatewayController {
     private static final String OBJECT_CHUNK = "chat.completion.chunk";
     private static final String OBJECT_COMPLETION = "chat.completion";
     private static final String HEADER_MODEL = "X-OneAI-Model";
+    private static final String HEADER_REQUEST_ID = "X-OneAI-Request-Id";
 
     private final EmbeddingModel embeddingModel;
     private final ApiKeyService apiKeyService;
     private final GatewayUsageRecorder usageRecorder;
+    private final AuditService auditService;
     private final ObjectMapper objectMapper;
     private final com.oneai.api.security.GatewayRateLimiter rateLimiter;
     private final GatewayChatService gatewayChatService;
@@ -61,6 +64,7 @@ public class ModelGatewayController {
 
     public ModelGatewayController(EmbeddingModel embeddingModel,
                                   ApiKeyService apiKeyService, GatewayUsageRecorder usageRecorder,
+                                  AuditService auditService,
                                   ObjectMapper objectMapper,
                                   com.oneai.api.security.GatewayRateLimiter rateLimiter,
                                   GatewayChatService gatewayChatService,
@@ -68,6 +72,7 @@ public class ModelGatewayController {
         this.embeddingModel = embeddingModel;
         this.apiKeyService = apiKeyService;
         this.usageRecorder = usageRecorder;
+        this.auditService = auditService;
         this.objectMapper = objectMapper;
         this.rateLimiter = rateLimiter;
         this.gatewayChatService = gatewayChatService;
@@ -84,6 +89,7 @@ public class ModelGatewayController {
         String tenantId = user.tenantId();
         checkRateLimit(tenantId);
         String requestId = RequestIds.of(servletRequest);
+        httpResponse.setHeader(HEADER_REQUEST_ID, requestId);
         List<ModelMessage> messages = toMessages(request);
         if (messages.isEmpty()) {
             throw new GatewayException(HttpStatus.BAD_REQUEST, "messages 不能为空", "invalid_request_error");
@@ -114,6 +120,7 @@ public class ModelGatewayController {
             writeRaw(output, "data: [DONE]\n\n");
             output.flush();
             usageRecorder.recordChat(tenantId, user.userId(), execution, requestId);
+            auditChat(tenantId, user.userId(), execution, requestId);
             return null;
         }
 
@@ -123,6 +130,7 @@ public class ModelGatewayController {
                 });
         httpResponse.setHeader(HEADER_MODEL, execution.model());
         usageRecorder.recordChat(tenantId, user.userId(), execution, requestId);
+        auditChat(tenantId, user.userId(), execution, requestId);
 
         Map<String, Object> choice = new LinkedHashMap<>();
         choice.put("index", 0);
@@ -143,19 +151,24 @@ public class ModelGatewayController {
     public Map<String, Object> embeddings(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
             @RequestBody EmbeddingRequest request,
-            HttpServletRequest servletRequest) {
+            HttpServletRequest servletRequest,
+            jakarta.servlet.http.HttpServletResponse httpResponse) {
         AuthenticatedUser user = authenticate(authorization);
         String tenantId = user.tenantId();
         checkRateLimit(tenantId);
+        String requestId = RequestIds.of(servletRequest);
+        httpResponse.setHeader(HEADER_REQUEST_ID, requestId);
         List<String> inputs = normalizeInputs(request.input());
         if (inputs.isEmpty()) {
             throw new GatewayException(HttpStatus.BAD_REQUEST, "input 不能为空", "invalid_request_error");
         }
         List<float[]> vectors = embeddingModel.embed(inputs);
         String model = embeddingModel.name();
+        httpResponse.setHeader(HEADER_MODEL, model);
         int promptTokens = inputs.stream().mapToInt(TokenCounter::estimate).sum();
-        usageRecorder.recordEmbedding(tenantId, user.userId(), model, promptTokens, true,
-                RequestIds.of(servletRequest));
+        usageRecorder.recordEmbedding(tenantId, user.userId(), model, promptTokens, true, requestId);
+        auditService.record(tenantId, user.userId(), "gateway.embedding", "model", model, requestId,
+                Map.of("promptTokens", promptTokens, "inputs", inputs.size()));
 
         List<Map<String, Object>> data = new ArrayList<>(vectors.size());
         for (int i = 0; i < vectors.size(); i++) {
@@ -176,8 +189,11 @@ public class ModelGatewayController {
     /** 模型列表：默认模型 + 当前租户配置的路由别名。 */
     @GetMapping("/v1/models")
     public Map<String, Object> models(
-            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            HttpServletRequest servletRequest,
+            jakarta.servlet.http.HttpServletResponse httpResponse) {
         String tenantId = authenticate(authorization).tenantId();
+        httpResponse.setHeader(HEADER_REQUEST_ID, RequestIds.of(servletRequest));
         List<Map<String, Object>> items = new ArrayList<>();
         items.add(modelItem(gatewayChatService.defaultModelName()));
         for (RouteView route : modelCatalogService.listRoutes(tenantId)) {
@@ -248,6 +264,16 @@ public class ModelGatewayController {
         return apiKeyService.authenticate(plainKey)
                 .orElseThrow(() -> new GatewayException(HttpStatus.UNAUTHORIZED, "API Key 无效",
                         "invalid_request_error"));
+    }
+
+    private void auditChat(String tenantId, String actorId, ChatExecution execution,
+                           String requestId) {
+        auditService.record(tenantId, actorId, "gateway.chat", "model", execution.model(),
+                requestId, Map.of(
+                        "promptTokens", execution.promptTokens(),
+                        "completionTokens", execution.completionTokens(),
+                        "estimated", execution.estimatedUsage(),
+                        "routeAlias", execution.routeAlias() == null ? "" : execution.routeAlias()));
     }
 
     private static List<ModelMessage> toMessages(ChatCompletionRequest request) {
