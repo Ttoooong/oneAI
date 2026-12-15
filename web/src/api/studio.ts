@@ -15,8 +15,16 @@ import type {
   WorkflowVersion
 } from './types'
 
+/** 控制台内对话应用的流式接口地址（SSE，需带 JWT）。 */
+export function appCompletionUrl(appId: string) {
+  return `/api/v1/studio/apps/${appId}/completions`
+}
+
 export const studioApi = {
   overview: () => get<StudioOverview>('/studio/overview'),
+
+  feedback: (logId: string, value: number, note?: string) =>
+    post<void>(`/chat/logs/${logId}/feedback`, { value, note }),
 
   apps: (type?: string) => get<StudioApp[]>(`/studio/apps${type ? `?type=${type}` : ''}`),
   app: (appId: string) => get<StudioApp>(`/studio/apps/${appId}`),

@@ -74,6 +74,7 @@ const groups: { title: string; items: NavItem[] }[] = [
     title: '平台',
     items: [
       { to: '/dashboard', label: '工作台', icon: '台' },
+      { to: '/apps', label: '对话应用', icon: '应' },
       { to: '/workflows', label: '工作流平台', icon: '流' },
       { to: '/agents', label: 'Agent 平台', icon: 'A' },
       { to: '/mcp', label: 'MCP Hub', icon: 'M' },

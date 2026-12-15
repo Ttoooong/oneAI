@@ -65,6 +65,18 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '工作流编排', wide: true }
       },
       {
+        path: 'apps',
+        name: 'apps',
+        component: () => import('@/views/AppListView.vue'),
+        meta: { title: '对话应用' }
+      },
+      {
+        path: 'apps/:appId',
+        name: 'app-chat',
+        component: () => import('@/views/AppChatView.vue'),
+        meta: { title: '应用对话', wide: true }
+      },
+      {
         path: 'agents',
         name: 'agents',
         component: () => import('@/views/AgentListView.vue'),
