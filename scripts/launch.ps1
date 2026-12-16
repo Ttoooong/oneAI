@@ -13,10 +13,11 @@ $env:ONEAI_DB_URL = "jdbc:mysql://localhost:3306/oneai?useUnicode=true&character
 $env:ONEAI_DB_USER = "oneai"
 $env:ONEAI_DB_PASSWORD = "oneai"
 $env:ONEAI_JWT_SECRET = "local-integration-secret-32bytes-minimum"
+$env:ONEAI_DB_DDL = "update"
 $env:ONEAI_AI_PROVIDER = "fake"
 $env:ONEAI_VECTOR_STORE = "milvus"
 $env:ONEAI_MILVUS_URL = "http://localhost:19530"
-$env:ONEAI_MILVUS_COLLECTION = "oneai_chunk_vectors"
+$env:ONEAI_MILVUS_COLLECTION = "oneai_chunk_vectors_pv64"
 $env:ONEAI_MILVUS_DIM = "64"
 $env:ONEAI_STORAGE_TYPE = "local"
 $env:ONEAI_STORAGE_ROOT = "$root\data\files"
@@ -38,4 +39,12 @@ $web = Start-Process -FilePath "node.exe" `
     -WindowStyle Hidden `
     -PassThru
 
-Write-Host "backend pid=$($backend.Id) frontend pid=$($web.Id)"
+$pvMcp = Start-Process -FilePath "node.exe" `
+    -ArgumentList "scripts/pv-mcp-server.mjs" `
+    -RedirectStandardOutput "$root\logs\pv-mcp.log" `
+    -RedirectStandardError "$root\logs\pv-mcp.err" `
+    -WorkingDirectory $root `
+    -WindowStyle Hidden `
+    -PassThru
+
+Write-Host "backend pid=$($backend.Id) frontend pid=$($web.Id) pv-mcp pid=$($pvMcp.Id)"
