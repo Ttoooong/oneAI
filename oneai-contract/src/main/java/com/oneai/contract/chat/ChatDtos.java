@@ -19,6 +19,8 @@ public final class ChatDtos {
     public record ChatRequest(
             @NotBlank String sessionId,
             List<String> knowledgeBaseIds,
+            /** 参与检索的本体空间，命中实体后会沿关系扩展补充结构化事实。 */
+            List<String> ontologySpaceIds,
             @NotBlank @Size(max = 8000) String message) {
     }
 

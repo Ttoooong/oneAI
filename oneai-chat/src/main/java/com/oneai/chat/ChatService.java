@@ -14,6 +14,7 @@ import com.oneai.dal.entity.UsageRecordEntity;
 import com.oneai.dal.repo.ChatMessageRepository;
 import com.oneai.dal.repo.ChatSessionRepository;
 import com.oneai.dal.repo.UsageRecordRepository;
+import com.oneai.graph.OntologyGraphService;
 import com.oneai.kb.RetrievalService;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -31,26 +32,31 @@ public class ChatService {
 
     private static final int HISTORY_LIMIT = 10;
     private static final int DEFAULT_TOP_K = 5;
+    private static final int GRAPH_MAX_HOPS = 2;
+    private static final int GRAPH_NODE_LIMIT = 60;
 
     private static final String SYSTEM_PROMPT = """
             你是 oneAI 的知识库助手。
             回答要求：
-            1. 优先依据提供的资料作答，并保持事实一致；
+            1. 优先依据提供的资料与本体事实作答，并保持事实一致；
             2. 资料不足时明确说明缺少什么信息，不要编造；
             3. 使用与用户相同的语言，回答简洁、结构清晰。
             """;
 
     private final ChatModel chatModel;
     private final RetrievalService retrievalService;
+    private final OntologyGraphService graphService;
     private final ChatSessionRepository sessionRepository;
     private final ChatMessageRepository messageRepository;
     private final UsageRecordRepository usageRepository;
 
     public ChatService(ChatModel chatModel, RetrievalService retrievalService,
+                       OntologyGraphService graphService,
                        ChatSessionRepository sessionRepository, ChatMessageRepository messageRepository,
                        UsageRecordRepository usageRepository) {
         this.chatModel = chatModel;
         this.retrievalService = retrievalService;
+        this.graphService = graphService;
         this.sessionRepository = sessionRepository;
         this.messageRepository = messageRepository;
         this.usageRepository = usageRepository;
@@ -164,19 +170,33 @@ public class ChatService {
     }
 
     private String buildContext(String tenantId, ChatRequest request, List<Citation> citations) {
-        List<String> kbIds = request.knowledgeBaseIds() == null ? List.of() : request.knowledgeBaseIds();
-        if (kbIds.isEmpty()) {
-            return "";
-        }
-        var hits = retrievalService.search(tenantId, kbIds, request.message(), DEFAULT_TOP_K);
         StringBuilder context = new StringBuilder();
-        int index = 1;
-        for (var hit : hits) {
-            citations.add(new Citation(hit.chunkId(), hit.documentId(), hit.documentName(),
-                    snippet(hit.content()), hit.score(), hit.pageNo()));
-            context.append("[资料").append(index++).append("] 文档《").append(hit.documentName())
-                    .append("》：\n").append(hit.content()).append("\n\n");
+
+        List<String> kbIds = request.knowledgeBaseIds() == null ? List.of() : request.knowledgeBaseIds();
+        if (!kbIds.isEmpty()) {
+            var hits = retrievalService.search(tenantId, kbIds, request.message(), DEFAULT_TOP_K);
+            int index = 1;
+            for (var hit : hits) {
+                citations.add(new Citation(hit.chunkId(), hit.documentId(), hit.documentName(),
+                        snippet(hit.content()), hit.score(), hit.pageNo()));
+                context.append("[资料").append(index++).append("] 文档《").append(hit.documentName())
+                        .append("》：\n").append(hit.content()).append("\n\n");
+            }
         }
+
+        // 本体检索：命中实体后沿关系扩展，补上向量检索拿不到的结构化事实
+        List<String> spaceIds = request.ontologySpaceIds() == null ? List.of() : request.ontologySpaceIds();
+        for (String spaceId : spaceIds) {
+            if (spaceId == null || spaceId.isBlank()) {
+                continue;
+            }
+            var graphContext = graphService.buildContext(tenantId, spaceId, request.message(),
+                    GRAPH_MAX_HOPS, GRAPH_NODE_LIMIT);
+            if (graphContext.hit()) {
+                context.append(graphContext.text()).append("\n\n");
+            }
+        }
+
         return context.toString();
     }
 

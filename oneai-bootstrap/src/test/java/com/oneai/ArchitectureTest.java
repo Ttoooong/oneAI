@@ -18,28 +18,35 @@ class ArchitectureTest {
             noClasses().that().resideInAPackage("com.oneai.common..")
                     .should().dependOnClassesThat()
                     .resideInAnyPackage("com.oneai.dal..", "com.oneai.contract..", "com.oneai.ai..",
-                            "com.oneai.kb..", "com.oneai.chat..", "com.oneai.studio..",
+                            "com.oneai.kb..", "com.oneai.graph..", "com.oneai.chat..", "com.oneai.studio..",
                             "com.oneai.account..", "com.oneai.api..");
 
     @ArchTest
     static final ArchRule contract_不得依赖实现模块 =
             noClasses().that().resideInAPackage("com.oneai.contract..")
                     .should().dependOnClassesThat()
-                    .resideInAnyPackage("com.oneai.dal..", "com.oneai.kb..", "com.oneai.chat..",
-                            "com.oneai.studio..", "com.oneai.account..", "com.oneai.api..");
+                    .resideInAnyPackage("com.oneai.dal..", "com.oneai.kb..", "com.oneai.graph..",
+                            "com.oneai.chat..", "com.oneai.studio..", "com.oneai.account..", "com.oneai.api..");
 
     @ArchTest
     static final ArchRule dal_不得依赖业务模块 =
             noClasses().that().resideInAPackage("com.oneai.dal..")
                     .should().dependOnClassesThat()
-                    .resideInAnyPackage("com.oneai.kb..", "com.oneai.chat..", "com.oneai.studio..",
-                            "com.oneai.account..", "com.oneai.api..");
+                    .resideInAnyPackage("com.oneai.kb..", "com.oneai.graph..", "com.oneai.chat..",
+                            "com.oneai.studio..", "com.oneai.account..", "com.oneai.api..");
 
     @ArchTest
     static final ArchRule kb_不得依赖上层模块 =
             noClasses().that().resideInAPackage("com.oneai.kb..")
                     .should().dependOnClassesThat()
-                    .resideInAnyPackage("com.oneai.chat..", "com.oneai.studio..",
+                    .resideInAnyPackage("com.oneai.graph..", "com.oneai.chat..", "com.oneai.studio..",
+                            "com.oneai.api..", "com.oneai.account..");
+
+    @ArchTest
+    static final ArchRule graph_不得依赖上层模块 =
+            noClasses().that().resideInAPackage("com.oneai.graph..")
+                    .should().dependOnClassesThat()
+                    .resideInAnyPackage("com.oneai.kb..", "com.oneai.chat..", "com.oneai.studio..",
                             "com.oneai.api..", "com.oneai.account..");
 
     @ArchTest

@@ -17,6 +17,7 @@
     <module>oneai-dal</module>
     <module>oneai-ai</module>
     <module>oneai-kb</module>
+    <module>oneai-graph</module>
     <module>oneai-chat</module>
     <module>oneai-studio</module>
     <module>oneai-account</module>
@@ -87,6 +88,11 @@
       <dependency>
         <groupId>com.oneai</groupId>
         <artifactId>oneai-kb</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.oneai</groupId>
+        <artifactId>oneai-graph</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

@@ -23,6 +23,9 @@ oneai:
       dimension: 64
   vector:
     store: memory
+  graph:
+    # 本地无 Neo4j 实例，走关系型邻接表；需要验证 Cypher 时设 ONEAI_GRAPH_ENGINE=neo4j
+    engine: ${ONEAI_GRAPH_ENGINE:relational}
   kb:
     chunk:
       max-chars: 600

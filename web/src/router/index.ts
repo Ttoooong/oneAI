@@ -137,6 +137,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '应用对话', wide: true }
       },
       {
+        path: 'ontology',
+        name: 'ontology',
+        component: () => import('@/views/OntologyView.vue'),
+        meta: { title: '知识图谱本体', wide: true }
+      },
+      {
         path: 'plugins',
         name: 'plugins',
         component: () => import('@/views/PluginHubView.vue'),

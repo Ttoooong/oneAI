@@ -55,6 +55,13 @@
             <span>{{ kb.name }}</span>
           </label>
           <span v-if="!kbList.length" class="no-kb">还没有知识库，将不使用引用</span>
+          <template v-if="ontologySpaces.length">
+            <span class="picker-divider">本体</span>
+            <label v-for="space in ontologySpaces" :key="space.id" class="kb-check">
+              <input type="checkbox" :value="space.id" v-model="selectedOntologyIds" />
+              <span>{{ space.name }}</span>
+            </label>
+          </template>
         </div>
         <div class="input-row">
           <textarea
@@ -79,6 +86,7 @@ import { nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiRequestError, get, getToken, post } from '@/api/client'
 import { streamChat } from '@/api/sse'
+import { ontologyApi, type OntologySpace } from '@/api/ontology'
 import type { ChatMessage, ChatSession, Citation, KbView } from '@/api/types'
 
 interface LocalMessage extends ChatMessage {
@@ -91,6 +99,8 @@ const router = useRouter()
 const sessions = ref<ChatSession[]>([])
 const kbList = ref<KbView[]>([])
 const selectedKbIds = ref<string[]>([])
+const ontologySpaces = ref<OntologySpace[]>([])
+const selectedOntologyIds = ref<string[]>([])
 const messages = ref<LocalMessage[]>([])
 const currentSessionId = ref<string>('')
 const input = ref('')
@@ -100,7 +110,7 @@ const error = ref('')
 const messageBox = ref<HTMLElement | null>(null)
 
 onMounted(async () => {
-  await Promise.all([loadSessions(), loadKbs()])
+  await Promise.all([loadSessions(), loadKbs(), loadOntologySpaces()])
   const routeSessionId = route.params.sessionId
   if (typeof routeSessionId === 'string' && routeSessionId) {
     await openSession(routeSessionId)
@@ -127,6 +137,14 @@ async function loadKbs() {
     }
   } catch {
     kbList.value = []
+  }
+}
+
+async function loadOntologySpaces() {
+  try {
+    ontologySpaces.value = await ontologyApi.spaces()
+  } catch {
+    ontologySpaces.value = []
   }
 }
 
@@ -184,6 +202,7 @@ async function send() {
       {
         sessionId: currentSessionId.value,
         knowledgeBaseIds: selectedKbIds.value,
+        ontologySpaceIds: selectedOntologyIds.value,
         message: text
       },
       getToken(),
@@ -419,6 +438,14 @@ function formatTime(value: string) {
   flex-wrap: wrap;
   gap: 12px;
   margin-bottom: 10px;
+}
+
+.picker-divider {
+  padding-left: 12px;
+  border-left: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-subtle);
+  letter-spacing: 0.08em;
 }
 
 .kb-check {

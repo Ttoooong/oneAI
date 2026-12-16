@@ -104,6 +104,7 @@ const groups = computed(() => [
     title: ui.t('resources'),
     items: [
       { to: '/apps', label: ui.t('apps'), icon: '应' },      { to: '/knowledge-bases', label: ui.t('knowledge'), icon: '知' },
+      { to: '/ontology', label: '知识图谱', icon: '谱' },
       { to: '/chat', label: ui.t('chat'), icon: '对' }
     ]
   },
