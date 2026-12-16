@@ -16,7 +16,8 @@ oneai:
   security:
     jwt-secret: dev-local-secret-change-me-32bytes-minimum
   ai:
-    provider: fake
+    # 默认用 fake 保证本地离线可跑；需要连真实模型时用 ONEAI_AI_PROVIDER=anthropic 覆盖
+    provider: ${ONEAI_AI_PROVIDER:fake}
     fake:
       chunk-size: 8
       dimension: 64

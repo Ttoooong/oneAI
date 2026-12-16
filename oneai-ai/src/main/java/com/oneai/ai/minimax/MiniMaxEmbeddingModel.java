@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.oneai.ai.EmbeddingModel;
+import com.oneai.ai.UpstreamHttpClientFactory;
 import com.oneai.common.error.ApiException;
 import java.io.IOException;
 import java.net.URI;
@@ -37,12 +38,17 @@ public class MiniMaxEmbeddingModel implements EmbeddingModel {
 
     public MiniMaxEmbeddingModel(ObjectMapper objectMapper, String baseUrl, String apiKey, String model,
                                  int dimension) {
+        this(objectMapper, baseUrl, apiKey, model, dimension, null, 0);
+    }
+
+    public MiniMaxEmbeddingModel(ObjectMapper objectMapper, String baseUrl, String apiKey, String model,
+                                 int dimension, String proxyHost, int proxyPort) {
         this.objectMapper = objectMapper;
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.apiKey = apiKey;
         this.model = model;
         this.dimension = dimension;
-        this.httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+        this.httpClient = UpstreamHttpClientFactory.create(proxyHost, proxyPort, Duration.ofSeconds(10));
     }
 
     @Override

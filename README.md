@@ -104,11 +104,19 @@ docker compose up -d
 不要把密钥写进配置文件，通过环境变量注入：
 
 ```bash
+# Anthropic 兼容协议（推荐，默认 provider）
 # Windows PowerShell
-$env:ONEAI_MINIMAX_API_KEY = "sk-..."
+$env:ONEAI_ANTHROPIC_API_KEY = "sk-..."
 
 # macOS / Linux
-export ONEAI_MINIMAX_API_KEY="sk-..."
+export ONEAI_ANTHROPIC_API_KEY="sk-..."
+```
+
+如果部署环境需要出网代理，JVM 的 HttpClient 不认 `HTTP_PROXY` 环境变量，需显式指定：
+
+```bash
+export ONEAI_AI_PROXY_HOST="127.0.0.1"
+export ONEAI_AI_PROXY_PORT="18080"
 ```
 
 未配置密钥时可切换为本地模拟模型（无需外网）：
@@ -148,7 +156,13 @@ node server/entry.js      # SSR 服务，端口 5173
 
 | 配置 | 默认值 | 说明 |
 |---|---|---|
-| `oneai.ai.provider` | `minimax` | `minimax` / `openai` / `fake` |
+| `oneai.ai.provider` | `anthropic` | `anthropic` / `minimax` / `openai` / `fake` |
+| `oneai.ai.anthropic.base-url` | `https://api.minimax.cn/anthropic` | Anthropic 兼容协议入口，对话走 `/v1/messages` |
+| `oneai.ai.anthropic.chat-model` | `minimax-M3` | 对话模型 |
+| `oneai.ai.anthropic.max-tokens` | `4096` | 单次生成上限 |
+| `oneai.ai.anthropic.embedding-base-url` | `https://api.minimax.cn/v1` | 向量走 MiniMax 原生协议（`texts` + `type`） |
+| `oneai.ai.anthropic.embedding-model` | `embo-01` | 向量模型（1536 维） |
+| `oneai.ai.proxy.host` / `oneai.ai.proxy.port` | 空 / `0` | 出网代理，JDK HttpClient 不读 HTTP_PROXY，需显式配置 |
 | `oneai.ai.minimax.base-url` | `https://api.minimaxi.com/v1` | 兼容 OpenAI 协议的对话端点 |
 | `oneai.ai.minimax.chat-model` | `MiniMax-M3` | 对话模型 |
 | `oneai.ai.minimax.embedding-model` | `embo-01` | 向量模型（1536 维） |
@@ -159,7 +173,7 @@ node server/entry.js      # SSR 服务，端口 5173
 | `oneai.storage.local.root` | `./data/files` | 本地存储根目录 |
 | `oneai.kb.chunk.max-chars` | `600` | 默认分块大小 |
 
-常用环境变量：`ONEAI_DB_URL`、`ONEAI_DB_USER`、`ONEAI_DB_PASSWORD`、`ONEAI_MILVUS_URL`、`ONEAI_MINIMAX_API_KEY`、`ONEAI_JWT_SECRET`。
+常用环境变量：`ONEAI_DB_URL`、`ONEAI_DB_USER`、`ONEAI_DB_PASSWORD`、`ONEAI_MILVUS_URL`、`ONEAI_ANTHROPIC_API_KEY`、`ONEAI_MINIMAX_API_KEY`、`ONEAI_AI_PROXY_HOST`、`ONEAI_AI_PROXY_PORT`、`ONEAI_JWT_SECRET`。
 
 ---
 
