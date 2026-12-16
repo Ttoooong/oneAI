@@ -44,8 +44,8 @@ import { RouterView } from 'vue-router'
   flex-direction: column;
   justify-content: center;
   padding: 64px 72px;
-  color: #e2e8f4;
-  background: linear-gradient(155deg, #0b1220 0%, #10203a 55%, #12294a 100%);
+  color: var(--side-text);
+  background: linear-gradient(155deg, var(--side-bg) 0%, var(--side-bg-2) 55%, var(--side-bg-3) 100%);
 }
 
 .side-brand {
@@ -64,9 +64,9 @@ import { RouterView } from 'vue-router'
   justify-content: center;
   font-size: 14px;
   font-weight: 700;
-  color: #fff;
-  background: linear-gradient(135deg, #3b82f6 0%, #6366f1 100%);
-  box-shadow: 0 8px 20px rgba(59, 130, 246, 0.35);
+  color: var(--primary-on);
+  background: var(--primary);
+  box-shadow: var(--shadow-brand);
 }
 
 .logo.small {
@@ -93,7 +93,7 @@ import { RouterView } from 'vue-router'
 .side-desc {
   margin: 0 0 26px;
   max-width: 420px;
-  color: rgba(226, 232, 244, 0.62);
+  color: var(--side-text-dim);
   font-size: 14px;
   line-height: 1.8;
 }
@@ -111,7 +111,7 @@ import { RouterView } from 'vue-router'
   position: relative;
   padding-left: 20px;
   font-size: 13.5px;
-  color: rgba(226, 232, 244, 0.78);
+  color: var(--side-text);
 }
 
 .side-points li::before {
@@ -122,13 +122,13 @@ import { RouterView } from 'vue-router'
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #3b82f6, #6366f1);
+  background: var(--accent);
 }
 
 .side-foot {
   margin-top: 48px;
   font-size: 12px;
-  color: rgba(226, 232, 244, 0.36);
+  color: var(--side-text-faint);
 }
 
 .auth-form {

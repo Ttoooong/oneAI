@@ -962,9 +962,9 @@ onMounted(load)
 }
 
 .chip.active {
-  background: #eaf1fd;
-  border-color: #c7dbfe;
-  color: var(--primary);
+  background: var(--primary-soft);
+  border-color: var(--primary-soft-strong);
+  color: var(--primary-text);
   font-weight: 500;
 }
 
@@ -1000,7 +1000,7 @@ onMounted(load)
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 12px;
-  background: #fafbfc;
+  background: var(--surface-muted);
 }
 
 .chunk-item.disabled {
@@ -1010,8 +1010,8 @@ onMounted(load)
 .chunk-question {
   margin-top: 6px;
   font-size: 12.5px;
-  color: #1f7a5c;
-  background: #e8f6f1;
+  color: var(--success-text);
+  background: var(--success-soft);
   border-radius: 6px;
   padding: 6px 8px;
 }

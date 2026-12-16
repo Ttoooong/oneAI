@@ -141,17 +141,17 @@ function iconOf(item: PortalItem) {
   justify-content: center;
   font-size: 13px;
   font-weight: 600;
-  color: #fff;
-  background: linear-gradient(135deg, #2563eb, #6366f1);
+  color: var(--primary-on);
+  background: var(--primary);
   flex-shrink: 0;
 }
 
 .portal-icon.flow {
-  background: linear-gradient(135deg, #0f8a8a, #14b8a6);
+  background: var(--hue-flow);
 }
 
 .portal-icon.agent {
-  background: linear-gradient(135deg, #7a4dd1, #a855f7);
+  background: var(--hue-agent);
 }
 
 .portal-name {
@@ -174,14 +174,10 @@ function iconOf(item: PortalItem) {
   margin: 0;
   padding: 9px 11px;
   border-radius: 8px;
-  background: #f5f7fb;
+  background: var(--surface-muted);
   color: var(--text-muted);
   font-size: 12.5px;
   line-height: 1.5;
-}
-
-:root[data-theme='dark'] .portal-opening {
-  background: #16223a;
 }
 
 .portal-foot {

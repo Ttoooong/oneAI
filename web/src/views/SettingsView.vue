@@ -175,20 +175,16 @@ function percent(used: number, total: number) {
 .bar {
   height: 8px;
   border-radius: 999px;
-  background: #eef1f5;
+  background: var(--surface-muted);
   margin-top: 8px;
   overflow: hidden;
-}
-
-:root[data-theme='dark'] .bar {
-  background: #1b2740;
 }
 
 .bar span {
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #2563eb, #6366f1);
+  background: var(--primary);
 }
 
 .admin-quota {

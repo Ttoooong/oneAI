@@ -18,19 +18,19 @@
     <div v-if="error" class="alert alert-error">{{ error }}</div>
 
     <div v-if="overview" class="stat-grid">
-      <div class="card stat">
+      <div class="card stat stat-1">
         <div class="stat-value">{{ overview.knowledgeBases }}</div>
         <div class="stat-label">知识库 / {{ overview.documents }} 个文档</div>
       </div>
-      <div class="card stat">
+      <div class="card stat stat-2">
         <div class="stat-value">{{ overview.workflows }}</div>
         <div class="stat-label">工作流 / {{ overview.workflowRuns }} 次运行</div>
       </div>
-      <div class="card stat">
+      <div class="card stat stat-3">
         <div class="stat-value">{{ overview.agents }}</div>
         <div class="stat-label">Agent 应用</div>
       </div>
-      <div class="card stat">
+      <div class="card stat stat-4">
         <div class="stat-value">{{ overview.usage.totalTokens }}</div>
         <div class="stat-label">近 7 天 Token / {{ overview.usage.requestCount }} 次调用</div>
       </div>
@@ -211,6 +211,8 @@ function formatTime(value: string) {
 
 onMounted(load)
 </script>
+
+<style scoped>
 .metric-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -224,23 +226,36 @@ onMounted(load)
   gap: 6px;
 }
 
+/* KPI 卡片顶部色条：四个指标各用一个系列色，便于一眼区分 */
+.stat-1 {
+  border-top: 3px solid var(--series-1);
+}
+
+.stat-2 {
+  border-top: 3px solid var(--series-3);
+}
+
+.stat-3 {
+  border-top: 3px solid var(--series-5);
+}
+
+.stat-4 {
+  border-top: 3px solid var(--series-4);
+}
+
 .bar {
   height: 6px;
   border-radius: 999px;
-  background: #eef1f5;
+  background: var(--surface-muted);
   overflow: hidden;
   margin-top: 6px;
-}
-
-:root[data-theme='dark'] .bar {
-  background: #1b2740;
 }
 
 .bar span {
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #2563eb, #6366f1);
+  background: var(--primary);
 }
 
 .trend {
@@ -271,7 +286,7 @@ onMounted(load)
   width: 100%;
   max-width: 42px;
   border-radius: 6px 6px 2px 2px;
-  background: linear-gradient(180deg, #6366f1, #2563eb);
+  background: var(--primary);
   min-height: 4px;
 }
 
@@ -281,3 +296,4 @@ onMounted(load)
   white-space: nowrap;
 }
 
+</style>

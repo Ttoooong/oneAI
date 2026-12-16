@@ -254,7 +254,7 @@ onMounted(load)
   text-align: left;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #fafbfc;
+  background: var(--surface-muted);
   padding: 8px 10px;
   display: flex;
   flex-direction: column;

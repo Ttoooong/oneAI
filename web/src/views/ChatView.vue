@@ -294,12 +294,12 @@ function formatTime(value: string) {
 }
 
 .session-item:hover {
-  background: #eef1f5;
+  background: var(--surface-muted);
 }
 
 .session-item.active {
-  background: #eaf1fd;
-  border-color: #c9dcfb;
+  background: var(--primary-soft);
+  border-color: var(--primary-soft-strong);
 }
 
 .session-title {
@@ -355,8 +355,8 @@ function formatTime(value: string) {
 }
 
 .msg.user .msg-body {
-  background: #eaf1fd;
-  border-color: #c9dcfb;
+  background: var(--primary-soft);
+  border-color: var(--primary-soft-strong);
 }
 
 .caret {
@@ -379,7 +379,7 @@ function formatTime(value: string) {
   padding: 10px 12px;
   border: 1px dashed var(--border);
   border-radius: 8px;
-  background: #fafbfc;
+  background: var(--surface-muted);
 }
 
 .citations-title {
@@ -406,7 +406,7 @@ function formatTime(value: string) {
 
 .cite-snippet {
   margin: 4px 0 0;
-  color: #4a5462;
+  color: var(--text-muted);
 }
 
 .composer {

@@ -182,8 +182,8 @@ function logout() {
   display: flex;
   flex-direction: column;
   padding: 18px 14px;
-  background: linear-gradient(180deg, #0b1220 0%, #0f1a2e 55%, #101f38 100%);
-  color: #e2e8f4;
+  background: linear-gradient(180deg, var(--side-bg) 0%, var(--side-bg-2) 100%);
+  color: var(--side-text);
   overflow-y: auto;
 }
 
@@ -192,7 +192,7 @@ function logout() {
   align-items: center;
   gap: 10px;
   padding: 0 6px 18px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--side-border);
 }
 
 .logo {
@@ -205,9 +205,9 @@ function logout() {
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.02em;
-  color: #fff;
-  background: linear-gradient(135deg, #3b82f6 0%, #6366f1 100%);
-  box-shadow: 0 6px 16px rgba(59, 130, 246, 0.35);
+  color: var(--primary-on);
+  background: var(--primary);
+  box-shadow: var(--shadow-brand);
   flex-shrink: 0;
 }
 
@@ -224,7 +224,7 @@ function logout() {
 
 .brand-text small {
   font-size: 11px;
-  color: rgba(226, 232, 244, 0.45);
+  color: var(--side-text-faint);
 }
 
 .nav {
@@ -246,7 +246,7 @@ function logout() {
   font-size: 10px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: rgba(226, 232, 244, 0.35);
+  color: var(--side-text-faint);
 }
 
 .nav-item {
@@ -256,19 +256,19 @@ function logout() {
   gap: 10px;
   padding: 8px 10px;
   border-radius: 8px;
-  color: rgba(226, 232, 244, 0.78);
+  color: var(--side-text-dim);
   font-size: 13.5px;
   transition: background 0.15s, color 0.15s;
 }
 
 .nav-item:hover {
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
+  background: var(--side-hover);
+  color: var(--side-text);
 }
 
 .nav-item.router-link-active {
-  background: rgba(59, 130, 246, 0.18);
-  color: #fff;
+  background: var(--side-active-bg);
+  color: var(--side-active-text);
   font-weight: 500;
 }
 
@@ -281,7 +281,7 @@ function logout() {
   width: 3px;
   height: 18px;
   border-radius: 0 3px 3px 0;
-  background: #3b82f6;
+  background: var(--primary);
 }
 
 .nav-icon {
@@ -292,14 +292,14 @@ function logout() {
   align-items: center;
   justify-content: center;
   font-size: 11px;
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(226, 232, 244, 0.72);
+  background: var(--side-icon-bg);
+  color: var(--side-text-dim);
   flex-shrink: 0;
 }
 
 .nav-item.router-link-active .nav-icon {
-  background: linear-gradient(135deg, #3b82f6, #6366f1);
-  color: #fff;
+  background: var(--primary);
+  color: var(--primary-on);
 }
 
 .nav-label {
@@ -309,7 +309,7 @@ function logout() {
 }
 
 .side-foot {
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid var(--side-border);
   padding-top: 12px;
   margin-top: 12px;
 }
@@ -328,7 +328,7 @@ function logout() {
 .tenant-name {
   font-size: 12.5px;
   font-weight: 600;
-  color: #f1f5ff;
+  color: var(--side-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -336,7 +336,7 @@ function logout() {
 
 .tenant-user {
   font-size: 11px;
-  color: rgba(226, 232, 244, 0.45);
+  color: var(--side-text-faint);
 }
 
 .avatar {
@@ -348,9 +348,9 @@ function logout() {
   justify-content: center;
   font-size: 12px;
   font-weight: 600;
-  color: #dbeafe;
-  background: rgba(59, 130, 246, 0.22);
-  border: 1px solid rgba(147, 197, 253, 0.25);
+  color: var(--side-avatar-text);
+  background: var(--side-avatar-bg);
+  border: 1px solid var(--side-avatar-border);
   flex-shrink: 0;
 }
 
@@ -358,25 +358,25 @@ function logout() {
   width: 26px;
   height: 26px;
   font-size: 11px;
-  color: #1d4ed8;
-  background: #e8f0ff;
-  border-color: #c7dbfe;
+  color: var(--primary-text);
+  background: var(--primary-soft);
+  border-color: var(--primary-soft-strong);
 }
 
 .logout {
   width: 100%;
   height: 32px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--side-border);
   background: transparent;
-  color: rgba(226, 232, 244, 0.72);
+  color: var(--side-text-dim);
   font-size: 12.5px;
   transition: background 0.15s, color 0.15s;
 }
 
 .logout:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
+  background: var(--side-hover);
+  color: var(--side-text);
 }
 
 .main-area {
@@ -394,7 +394,7 @@ function logout() {
   align-items: center;
   gap: 12px;
   padding: 0 28px;
-  background: rgba(255, 255, 255, 0.82);
+  background: var(--topbar-bg);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
 }
@@ -411,7 +411,7 @@ function logout() {
 }
 
 .crumb-sep {
-  color: #cbd5e1;
+  color: var(--text-subtle);
 }
 
 .crumb-current {
@@ -426,17 +426,17 @@ function logout() {
   height: 24px;
   padding: 0 10px;
   border-radius: 999px;
-  background: #f1f5fb;
-  color: #475569;
+  background: var(--surface-muted);
+  color: var(--text-muted);
   font-size: 11.5px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--border);
 }
 
 .env-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #22c55e;
+  background: var(--success);
 }
 
 .main {
@@ -529,21 +529,21 @@ function logout() {
 }
 
 .tenant-btn:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--side-hover);
 }
 
 .ws-caret {
   margin-left: auto;
   font-size: 10px;
-  color: rgba(226, 232, 244, 0.45);
+  color: var(--side-text-faint);
 }
 
 .ws-menu {
   margin: 0 0 8px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--side-border);
   border-radius: 8px;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--side-hover);
 }
 
 .ws-item {
@@ -555,20 +555,20 @@ function logout() {
   padding: 8px 10px;
   border: none;
   background: transparent;
-  color: rgba(226, 232, 244, 0.8);
+  color: var(--side-text-dim);
   font-size: 12.5px;
   text-align: left;
   cursor: pointer;
 }
 
 .ws-item:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
+  background: var(--side-hover);
+  color: var(--side-text);
 }
 
 .ws-item.active {
-  background: rgba(59, 130, 246, 0.2);
-  color: #fff;
+  background: var(--side-active-bg);
+  color: var(--side-active-text);
 }
 
 .ws-name {
@@ -579,7 +579,7 @@ function logout() {
 
 .ws-role {
   font-size: 11px;
-  color: rgba(226, 232, 244, 0.45);
+  color: var(--side-text-faint);
   flex-shrink: 0;
 }
 
@@ -598,6 +598,6 @@ function logout() {
 
 .icon-btn:hover {
   color: var(--primary);
-  border-color: #c9d6e8;
+  border-color: var(--border-strong);
 }
 </style>

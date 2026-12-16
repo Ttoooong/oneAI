@@ -1,22 +1,137 @@
+/*
+ * 设计 token
+ *
+ * 浅色主题：雾白银灰底 + 焦橙主色；深色主题：墨绿底 + 银灰字 + 酸绿高亮。
+ * 所有组件只允许引用这里的变量，禁止再写死具体色值。
+ */
 :root {
-  --bg: #f5f7fb;
+  color-scheme: light;
+
+  /* 中性面：底、卡片、次级面 */
+  --bg: #f2f7f8;
   --surface: #ffffff;
-  --border: #e6eaf2;
-  --text: #0f172a;
-  --text-muted: #64748b;
-  --primary: #2563eb;
-  --primary-hover: #1d4ed8;
-  --danger: #dc2626;
-  --success: #16a34a;
+  --surface-muted: #eef3f4;
+  --surface-sunken: #e4ebed;
+
+  /* 描边 */
+  --border: #dbe4e7;
+  --border-strong: #b4c4d1;
+
+  /* 文字 */
+  --text: #1b1e1c;
+  --text-muted: #5d6b6e;
+  --text-subtle: #8b9799;
+
+  /* 主色：焦橙 */
+  --primary: #fb5e0d;
+  --primary-hover: #e04f00;
+  --primary-active: #c24300;
+  --primary-soft: #fff0e6;
+  --primary-soft-strong: #ffdcc4;
+  --primary-text: #a83c00;
+  --primary-on: #ffffff;
+  --primary-ring: rgba(251, 94, 13, 0.16);
+
+  /* 强调色：酸绿，用于深色主题的高亮与状态强调 */
+  --accent: #58eb04;
+  --accent-hover: #6dfb1f;
+  --accent-soft: #eafbdd;
+  --accent-text: #33660a;
+
+  /* 语义状态色 */
+  --danger: #d93a2b;
+  --danger-soft: #fdeceb;
+  --danger-border: #f3c4bf;
+  --danger-text: #a8281a;
+  --success: #1f9e5a;
+  --success-soft: #e7f7ee;
+  --success-border: #c5e8d5;
+  --success-text: #1a7043;
+  --warning: #d98c0b;
+  --warning-soft: #fff4e0;
+  --warning-border: #f0dcae;
+  --warning-text: #8f5c0c;
+  --info: #2a6f8f;
+  --info-soft: #e6f2f8;
+  --info-border: #bcd9e6;
+  --info-text: #1f5670;
+
+  /* 功能色：用于区分工作流 / Agent / 技能 / 插件等类型 */
+  --hue-flow: #2a6f8f;
+  --hue-flow-soft: #e6f2f8;
+  --hue-agent: #a8552d;
+  --hue-agent-soft: #fdf0e6;
+  --hue-skill: #1f7a5c;
+  --hue-skill-soft: #e8f6f1;
+  --hue-mcp: #5346b8;
+  --hue-mcp-soft: #eceafd;
+  --hue-plugin: #b45a7a;
+  --hue-plugin-soft: #fbeaf0;
+
+  /* 工作流节点分类色：按分组给出主色与浅底，深浅主题各自适配 */
+  --node-basic: #5d6b6e;
+  --node-basic-soft: #eef3f4;
+  --node-ai: #7a4dd1;
+  --node-ai-soft: #f0eafb;
+  --node-kb: #2a6f8f;
+  --node-kb-soft: #e6f2f8;
+  --node-logic: #b8860b;
+  --node-logic-soft: #fdf3dd;
+  --node-tool: #a8552d;
+  --node-tool-soft: #fdf0e6;
+
+  /* 图表系列色：前两个为品牌相邻色，之后为邻近色扩展 */
+  --series-1: #fb5e0d;
+  --series-2: #58eb04;
+  --series-3: #2a6f8f;
+  --series-4: #b45a7a;
+  --series-5: #d98c0b;
+  --series-other: #b4c4d1;
+
+  /* 代码块固定深色，不随主题变化 */
+  --code-bg: #16251f;
+  --code-text: #d7e5dd;
+
+  /* 工作流画布：网格点、连线、端口 */
+  --canvas-bg: #fbfcfe;
+  --canvas-dot: #d8dee7;
+  --canvas-edge: #94a3b8;
+  --canvas-note: #fffbe8;
+  --canvas-note-text: #6b5a15;
+
+  /* 侧边栏：固定深色，独立于内容区主题 */
+  --side-bg: #0d2320;
+  --side-bg-2: #123029;
+  --side-bg-3: #0a2f28;
+  --side-text: #e4f2ea;
+  --side-text-dim: #9dbdae;
+  --side-text-faint: #6f8f83;
+  --side-border: rgba(228, 242, 234, 0.1);
+  --side-hover: rgba(228, 242, 234, 0.07);
+  --side-active-bg: rgba(88, 235, 4, 0.16);
+  --side-active-text: #d6f7b8;
+  --side-icon-bg: rgba(228, 242, 234, 0.09);
+  --side-avatar-bg: rgba(88, 235, 4, 0.18);
+  --side-avatar-border: rgba(88, 235, 4, 0.3);
+  --side-avatar-text: #c7f0da;
+  --side-dot: #58eb04;
+
+  /* 顶栏：半透明浮层，底色随主题 */
+  --topbar-bg: rgba(255, 255, 255, 0.85);
+
   --radius-sm: 8px;
   --radius: 12px;
-  --shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 30px -12px rgba(15, 23, 42, 0.14);
+  --shadow: 0 1px 2px rgba(27, 30, 28, 0.04), 0 10px 30px -12px rgba(27, 30, 28, 0.12);
+  --shadow-brand: 0 4px 12px -4px rgba(251, 94, 13, 0.38);
+  --shadow-lg: 0 24px 60px -20px rgba(27, 30, 28, 0.28);
+  --mask-bg: rgba(27, 30, 28, 0.42);
   --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   /* 布局骨架：侧边栏固定宽度，内容区限制最大宽度，避免超宽屏下卡片挤在左侧。 */
   --sidebar-w: 248px;
   --content-max: 1280px;
   --gap: 16px;
 }
+
 
 * {
   box-sizing: border-box;
@@ -60,8 +175,8 @@ button {
 }
 
 .btn:hover:not(:disabled) {
-  border-color: #c9d1da;
-  background: #fafbfc;
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
 }
 
 .btn:disabled {
@@ -70,20 +185,24 @@ button {
 }
 
 .btn-primary {
-  background: linear-gradient(135deg, #2563eb 0%, #4f7cf5 100%);
-  border-color: #2563eb;
-  color: #fff;
-  box-shadow: 0 4px 12px -4px rgba(37, 99, 235, 0.45);
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-on);
+  box-shadow: var(--shadow-brand);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, #1d4ed8 0%, #3b6ef0 100%);
-  border-color: #1d4ed8;
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
 }
 
 .btn-danger {
   color: var(--danger);
-  border-color: #f0c9c9;
+  border-color: var(--danger-border);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: var(--danger-soft);
 }
 
 .btn-sm {
@@ -110,7 +229,7 @@ button {
 .textarea:focus,
 .select:focus {
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(47, 111, 235, 0.1);
+  box-shadow: 0 0 0 3px var(--primary-ring);
 }
 
 .textarea {
@@ -169,21 +288,21 @@ button {
 }
 
 .alert-error {
-  background: #fdf0f0;
-  border: 1px solid #f3cccc;
-  color: #a33;
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  color: var(--danger-text);
 }
 
 .alert-success {
-  background: #eefaf3;
-  border: 1px solid #c5e8d5;
-  color: #227a4c;
+  background: var(--success-soft);
+  border: 1px solid var(--success-border);
+  color: var(--success-text);
 }
 
 .alert-info {
-  background: #eef4fd;
-  border: 1px solid #cfdefa;
-  color: #2a5aa8;
+  background: var(--info-soft);
+  border: 1px solid var(--info-border);
+  color: var(--info-text);
 }
 
 .empty {
@@ -198,44 +317,49 @@ button {
   border-radius: 999px;
   font-size: 12px;
   line-height: 1.7;
-  background: #eef1f5;
+  background: var(--surface-muted);
   color: var(--text-muted);
   white-space: nowrap;
 }
 
 .tag-ready {
-  background: #e7f7ee;
-  color: #1f7a4d;
+  background: var(--success-soft);
+  color: var(--success-text);
 }
 
 .tag-processing {
-  background: #fff4e0;
-  color: #9a6516;
+  background: var(--warning-soft);
+  color: var(--warning-text);
 }
 
 .tag-failed {
-  background: #fdecec;
-  color: #b23b3b;
+  background: var(--danger-soft);
+  color: var(--danger-text);
 }
 
 .tag-mcp {
-  background: #eceafd;
-  color: #5346b8;
+  background: var(--hue-mcp-soft);
+  color: var(--hue-mcp);
 }
 
 .tag-skill {
-  background: #e8f6f1;
-  color: #1f7a5c;
+  background: var(--hue-skill-soft);
+  color: var(--hue-skill);
 }
 
 .tag-flow {
-  background: #eaf1fd;
-  color: #2a5aa8;
+  background: var(--hue-flow-soft);
+  color: var(--hue-flow);
 }
 
 .tag-agent {
-  background: #fdf1e8;
-  color: #9a5a16;
+  background: var(--hue-agent-soft);
+  color: var(--hue-agent);
+}
+
+.tag-plugin {
+  background: var(--hue-plugin-soft);
+  color: var(--hue-plugin);
 }
 
 table {
@@ -254,7 +378,7 @@ td {
 th {
   color: var(--text-muted);
   font-weight: 500;
-  background: #f8fafc;
+  background: var(--surface-muted);
   font-size: 12px;
   letter-spacing: 0.02em;
 }
@@ -264,7 +388,7 @@ tbody tr {
 }
 
 tbody tr:hover {
-  background: #f8fafc;
+  background: var(--surface-muted);
 }
 
 tr:last-child td {
@@ -381,7 +505,7 @@ td {
 }
 
 .link-card:hover {
-  border-color: #c9d6e8;
+  border-color: var(--primary);
   transform: translateY(-1px);
 }
 
@@ -456,8 +580,8 @@ td {
 }
 
 .code-block {
-  background: #0f172a;
-  color: #dbe4f3;
+  background: var(--code-bg);
+  color: var(--code-text);
   border-radius: var(--radius-sm);
   padding: 12px 14px;
   margin: 0;
@@ -503,45 +627,102 @@ td {
   }
 }
 
-/* ---- 主题：深色模式 ---- */
+/* ---- 主题：深色模式（墨绿 + 银灰 + 酸绿） ---- */
 :root[data-theme='dark'] {
-  --bg: #0b1220;
-  --surface: #111a2b;
-  --border: #1f2b41;
-  --text: #e6ecf7;
-  --text-muted: #94a3b8;
-  --primary: #60a5fa;
-  --primary-hover: #3b82f6;
+  color-scheme: dark;
+
+  --bg: #062320;
+  --surface: #0a2e29;
+  --surface-muted: #0e3a33;
+  --surface-sunken: #041c18;
+
+  --border: #1a4a42;
+  --border-strong: #2a6357;
+
+  --text: #e4f2ea;
+  --text-muted: #9dbdae;
+  --text-subtle: #6f8f83;
+
+  --primary: #58eb04;
+  --primary-hover: #6dfb1f;
+  --primary-active: #7dff38;
+  --primary-soft: #14321b;
+  --primary-soft-strong: #1d4a25;
+  --primary-text: #a6f578;
+  --primary-on: #062320;
+  --primary-ring: rgba(88, 235, 4, 0.18);
+
+  --accent: #fb5e0d;
+  --accent-hover: #ff7a34;
+  --accent-soft: #3a1a08;
+  --accent-text: #ffab73;
+
+  --danger: #f4695a;
+  --danger-soft: #3a1512;
+  --danger-border: #5e2620;
+  --danger-text: #f7a79c;
+  --success: #46d38a;
+  --success-soft: #0d2e1f;
+  --success-border: #1d4d37;
+  --success-text: #8fe3b6;
+  --warning: #f0b429;
+  --warning-soft: #33240a;
+  --warning-border: #55401a;
+  --warning-text: #f6ce7c;
+  --info: #62b6d9;
+  --info-soft: #0a2733;
+  --info-border: #1c4457;
+  --info-text: #9fd6ec;
+
+  --hue-flow: #7fc4e3;
+  --hue-flow-soft: #0c2833;
+  --hue-agent: #f0a878;
+  --hue-agent-soft: #33200f;
+  --hue-skill: #6bd4ac;
+  --hue-skill-soft: #0b2b22;
+  --hue-mcp: #b0a8f5;
+  --hue-mcp-soft: #1e1b3d;
+  --hue-plugin: #f0a0bd;
+  --hue-plugin-soft: #331624;
+
+  --node-basic: #9dbdae;
+  --node-basic-soft: #0e3a33;
+  --node-ai: #b0a8f5;
+  --node-ai-soft: #1e1b3d;
+  --node-kb: #7fc4e3;
+  --node-kb-soft: #0c2833;
+  --node-logic: #e8c46a;
+  --node-logic-soft: #33260b;
+  --node-tool: #f0a878;
+  --node-tool-soft: #33200f;
+
+  --series-1: #58eb04;
+  --series-2: #fb5e0d;
+  --series-3: #7fc4e3;
+  --series-4: #f0a0bd;
+  --series-5: #f0b429;
+  --series-other: #4d7a6e;
+
+  --topbar-bg: rgba(6, 35, 32, 0.85);
+
+  --canvas-bg: #041a17;
+  --canvas-dot: #12403a;
+  --canvas-edge: #3d6b60;
+  --canvas-note: #2b2410;
+  --canvas-note-text: #f0d98a;
+
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 30px -14px rgba(0, 0, 0, 0.7);
+  --shadow-brand: 0 4px 14px -4px rgba(88, 235, 4, 0.3);
+  --shadow-lg: 0 24px 60px -20px rgba(0, 0, 0, 0.6);
+  --mask-bg: rgba(2, 15, 12, 0.62);
 }
 
+/* 深色主题下表格与悬停需要更暗的面，否则与卡片同色会失去层次 */
 :root[data-theme='dark'] th,
 :root[data-theme='dark'] tbody tr:hover {
-  background: #0f1828;
+  background: var(--surface-sunken);
 }
 
-:root[data-theme='dark'] .tag {
-  background: #1b2740;
-  color: #b6c2d4;
-}
-
-:root[data-theme='dark'] .alert-error {
-  background: #2a1418;
-  border-color: #4b2229;
-  color: #f3a6ae;
-}
-
-:root[data-theme='dark'] .alert-success {
-  background: #10251b;
-  border-color: #1f4433;
-  color: #86e0b0;
-}
-
-:root[data-theme='dark'] .alert-info {
-  background: #101d33;
-  border-color: #1e3557;
-  color: #9dc2f7;
-}
 
 /* ---- 通用弹窗 ---- */
 .modal-mask {
@@ -552,7 +733,7 @@ td {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(15, 23, 42, 0.48);
+  background: var(--mask-bg);
 }
 
 .modal {
@@ -564,7 +745,7 @@ td {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-lg);
 }
 
 .modal h3 {

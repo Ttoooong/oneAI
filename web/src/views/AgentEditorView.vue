@@ -370,13 +370,13 @@ onMounted(load)
 .msg-body {
   white-space: pre-wrap;
   font-size: 14px;
-  background: #f5f7fa;
+  background: var(--surface-muted);
   border-radius: 8px;
   padding: 10px 12px;
 }
 
 .msg.user .msg-body {
-  background: #eaf1fd;
+  background: var(--primary-soft);
 }
 
 .cites {

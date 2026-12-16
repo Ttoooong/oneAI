@@ -345,18 +345,18 @@ async function copyId(plugin: Plugin) {
   border-radius: 6px;
   font-size: 11px;
   font-weight: 700;
-  background: #eaf1fd;
-  color: #2a5aa8;
+  background: var(--info-soft);
+  color: var(--info-text);
 }
 
 .method.post {
-  background: #e8f6f1;
-  color: #1f7a5c;
+  background: var(--success-soft);
+  color: var(--success-text);
 }
 
 .method.delete {
-  background: #fdecec;
-  color: #b23b3b;
+  background: var(--danger-soft);
+  color: var(--danger-text);
 }
 
 .plugin-name {

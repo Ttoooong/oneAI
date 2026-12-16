@@ -76,7 +76,7 @@ export const NODE_DEFS: NodeDef[] = [
     type: 'START',
     label: '流程开始',
     group: '基础',
-    color: '#2f9e63',
+    color: 'var(--node-basic)',
     icon: '始',
     desc: '接收用户输入，作为整个流程的入口',
     fields: [
@@ -93,7 +93,7 @@ export const NODE_DEFS: NodeDef[] = [
     type: 'TEXT',
     label: '文本拼接',
     group: '基础',
-    color: '#5b6b7c',
+    color: 'var(--node-basic)',
     icon: '文',
     desc: '用模板把多个变量拼成一段文本',
     fields: [
@@ -111,7 +111,7 @@ export const NODE_DEFS: NodeDef[] = [
     type: 'ANSWER',
     label: '指定回复',
     group: '基础',
-    color: '#2f6feb',
+    color: 'var(--node-basic)',
     icon: '答',
     desc: '直接输出最终答案，作为流程结果',
     fields: [
@@ -129,7 +129,7 @@ export const NODE_DEFS: NodeDef[] = [
     type: 'COMMENT',
     label: '注释',
     group: '基础',
-    color: '#94a3b8',
+    color: 'var(--node-basic)',
     icon: '注',
     desc: '画布上的说明文字，不参与执行',
     fields: [
@@ -141,7 +141,7 @@ export const NODE_DEFS: NodeDef[] = [
     type: 'LLM',
     label: 'AI 对话',
     group: 'AI',
-    color: '#7a4dd1',
+    color: 'var(--node-ai)',
     icon: 'AI',
     desc: '调用模型生成回答，可结合前序节点输出',
     fields: [
@@ -161,7 +161,7 @@ export const NODE_DEFS: NodeDef[] = [
     type: 'QUERY_EXTENSION',
     label: '问题优化',
     group: 'AI',
-    color: '#8b5cf6',
+    color: 'var(--node-ai)',
     icon: '优',
     desc: '把用户问题改写成更利于检索的表述',
     fields: [
@@ -174,7 +174,7 @@ export const NODE_DEFS: NodeDef[] = [
     type: 'CLASSIFY',
     label: '分类器',
     group: 'AI',
-    color: '#d946ef',
+    color: 'var(--node-ai)',
     icon: '分',
     desc: '把输入归入预设类别，并按类别走不同分支',
     branch: 'custom',
@@ -205,7 +205,7 @@ export const NODE_DEFS: NodeDef[] = [
     type: 'EXTRACT',
     label: '内容提取',
     group: 'AI',
-    color: '#f59e0b',
+    color: 'var(--node-ai)',
     icon: '提',
     desc: '从文本中抽取结构化字段，输出 JSON',
     fields: [
@@ -224,7 +224,7 @@ export const NODE_DEFS: NodeDef[] = [
     type: 'KB_SEARCH',
     label: '知识库搜索',
     group: '知识库',
-    color: '#2563eb',
+    color: 'var(--node-kb)',
     icon: '检',
     desc: '在绑定的知识库中做向量检索',
     fields: [
@@ -238,7 +238,7 @@ export const NODE_DEFS: NodeDef[] = [
     type: 'KB_CONCAT',
     label: '知识库合并',
     group: '知识库',
-    color: '#0ea5e9',
+    color: 'var(--node-kb)',
     icon: '并',
     desc: '把多次检索结果合并成一段参考资料',
     fields: [
@@ -256,7 +256,7 @@ export const NODE_DEFS: NodeDef[] = [
     type: 'READ_FILE',
     label: '读取文件',
     group: '知识库',
-    color: '#14b8a6',
+    color: 'var(--node-kb)',
     icon: '读',
     desc: '读取已上传文件的文本内容',
     fields: [
@@ -269,7 +269,7 @@ export const NODE_DEFS: NodeDef[] = [
     type: 'IF_ELSE',
     label: '判断器',
     group: '逻辑',
-    color: '#b8860b',
+    color: 'var(--node-logic)',
     icon: '判',
     desc: '多条件组合判断，走 true / false 两条分支',
     branch: 'boolean',
@@ -304,7 +304,7 @@ export const NODE_DEFS: NodeDef[] = [
     type: 'VARIABLE_UPDATE',
     label: '变量更新',
     group: '逻辑',
-    color: '#64748b',
+    color: 'var(--node-logic)',
     icon: '变',
     desc: '把计算结果写入变量，供后续节点引用',
     fields: [
@@ -324,7 +324,7 @@ export const NODE_DEFS: NodeDef[] = [
     type: 'GLOBAL_VARIABLE',
     label: '全局变量',
     group: '逻辑',
-    color: '#94a3b8',
+    color: 'var(--node-logic)',
     icon: '全',
     desc: '读取应用级变量（在应用配置里定义）',
     fields: [
@@ -342,7 +342,7 @@ export const NODE_DEFS: NodeDef[] = [
     type: 'CODE',
     label: '代码运行',
     group: '逻辑',
-    color: '#0f766e',
+    color: 'var(--node-logic)',
     icon: '码',
     desc: '在沙箱中执行脚本，用 return 返回结果',
     fields: [
@@ -361,7 +361,7 @@ export const NODE_DEFS: NodeDef[] = [
     type: 'LOOP',
     label: '循环',
     group: '逻辑',
-    color: '#7c3aed',
+    color: 'var(--node-logic)',
     icon: '循',
     desc: '对数组或文本列表逐项处理并拼接结果',
     fields: [
@@ -389,7 +389,7 @@ export const NODE_DEFS: NodeDef[] = [
     type: 'PARALLEL',
     label: '并行处理',
     group: '逻辑',
-    color: '#db2777',
+    color: 'var(--node-logic)',
     icon: '并',
     desc: '多个分支同时生成，再合并为一段结果',
     fields: [
@@ -416,7 +416,7 @@ export const NODE_DEFS: NodeDef[] = [
     type: 'USER_SELECT',
     label: '用户选择',
     group: '逻辑',
-    color: '#0891b2',
+    color: 'var(--node-logic)',
     icon: '选',
     desc: '由运行输入决定走哪条分支',
     branch: 'custom',
@@ -444,7 +444,7 @@ export const NODE_DEFS: NodeDef[] = [
     type: 'TOOL',
     label: '工具调用',
     group: '工具',
-    color: '#c47a16',
+    color: 'var(--node-tool)',
     icon: '具',
     desc: '调用 MCP Hub 里注册的工具',
     fields: [
@@ -465,7 +465,7 @@ export const NODE_DEFS: NodeDef[] = [
     type: 'HTTP',
     label: 'HTTP 请求',
     group: '工具',
-    color: '#0f8a8a',
+    color: 'var(--node-tool)',
     icon: 'H',
     desc: '向外部接口发起请求并取回响应',
     fields: [
@@ -490,7 +490,7 @@ export const NODE_DEFS: NodeDef[] = [
     type: 'PLUGIN',
     label: '调用插件',
     group: '工具',
-    color: '#7c3aed',
+    color: 'var(--node-tool)',
     icon: '插',
     desc: '调用插件市场里的 HTTP 插件，跨应用复用',
     fields: [
@@ -510,7 +510,7 @@ export const NODE_DEFS: NodeDef[] = [
     type: 'SUBFLOW',
     label: '子流程',
     group: '工具',
-    color: '#0e7490',
+    color: 'var(--node-tool)',
     icon: '子',
     desc: '调用另一个工作流，最多嵌套 3 层',
     fields: [
@@ -537,7 +537,7 @@ export function typeLabel(type: string): string {
 }
 
 export function colorOf(type: string): string {
-  return nodeDef(type)?.color || '#64748b'
+  return nodeDef(type)?.color || 'var(--node-basic)'
 }
 
 export function iconOf(type: string): string {

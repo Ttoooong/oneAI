@@ -214,13 +214,8 @@ onMounted(load)
   font-size: 11px;
   padding: 1px 8px;
   border-radius: 999px;
-  background: #fdf1e8;
-  color: #9a5a16;
-}
-
-:root[data-theme='dark'] .folder-icon {
-  background: #332416;
-  color: #e9b27c;
+  background: var(--primary-soft);
+  color: var(--primary-text);
 }
 
 .kb-name {

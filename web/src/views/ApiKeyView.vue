@@ -277,7 +277,7 @@ section.card {
   display: block;
   margin-top: 6px;
   padding: 8px 10px;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 6px;
   word-break: break-all;

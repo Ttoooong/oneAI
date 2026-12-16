@@ -55,7 +55,7 @@
           <svg class="edges" :width="canvasSize.width" :height="canvasSize.height">
             <defs>
               <marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto">
-                <path d="M0,0 L9,4.5 L0,9 z" fill="#94a3b8" />
+                <path d="M0,0 L9,4.5 L0,9 z" fill="var(--canvas-edge)" />
               </marker>
             </defs>
             <path v-for="edge in edgePaths" :key="edge.id" :d="edge.d" class="edge" marker-end="url(#arrow)" />
@@ -916,7 +916,7 @@ onBeforeUnmount(() => {
 }
 
 .palette-item:hover {
-  background: #f4f6f9;
+  background: var(--surface-muted);
   border-color: var(--border);
 }
 
@@ -924,7 +924,7 @@ onBeforeUnmount(() => {
   width: 22px;
   height: 22px;
   border-radius: 6px;
-  color: #fff;
+  color: var(--primary-on);
   font-size: 11px;
   display: inline-flex;
   align-items: center;
@@ -944,8 +944,8 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background:
-    radial-gradient(circle, #d8dee7 1px, transparent 1px) 0 0 / 20px 20px,
-    #fbfcfe;
+    radial-gradient(circle, var(--canvas-dot) 1px, transparent 1px) 0 0 / 20px 20px,
+    var(--canvas-bg);
   cursor: default;
 }
 
@@ -965,7 +965,7 @@ onBeforeUnmount(() => {
 
 .edge {
   fill: none;
-  stroke: #94a3b8;
+  stroke: var(--canvas-edge);
   stroke-width: 1.8;
 }
 
@@ -982,7 +982,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border);
   border-top: 3px solid var(--primary);
   border-radius: 10px;
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 6px 16px rgba(16, 24, 40, 0.05);
+  box-shadow: var(--shadow);
   cursor: grab;
   user-select: none;
   padding: 8px 10px 10px;
@@ -990,11 +990,11 @@ onBeforeUnmount(() => {
 
 .node.selected {
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(47, 111, 235, 0.14), 0 8px 20px rgba(16, 24, 40, 0.08);
+  box-shadow: 0 0 0 3px var(--primary-ring), var(--shadow);
 }
 
 .node.comment {
-  background: #fffbe8;
+  background: var(--canvas-note);
   border-style: dashed;
 }
 
@@ -1008,7 +1008,7 @@ onBeforeUnmount(() => {
   width: 24px;
   height: 24px;
   border-radius: 6px;
-  color: #fff;
+  color: var(--primary-on);
   font-size: 11px;
   display: inline-flex;
   align-items: center;
@@ -1037,7 +1037,7 @@ onBeforeUnmount(() => {
   height: 12px;
   border-radius: 50%;
   background: var(--surface);
-  border: 2px solid #94a3b8;
+  border: 2px solid var(--canvas-edge);
   transform: translateY(-50%);
 }
 
@@ -1060,9 +1060,9 @@ onBeforeUnmount(() => {
   left: 50%;
   bottom: 12px;
   transform: translateX(-50%);
-  background: #eef4fd;
-  color: #2a5aa8;
-  border: 1px solid #cfdefa;
+  background: var(--info-soft);
+  color: var(--info-text);
+  border: 1px solid var(--info-border);
   border-radius: 999px;
   padding: 4px 14px;
   font-size: 12px;
@@ -1122,7 +1122,7 @@ onBeforeUnmount(() => {
   padding: 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #fafbfc;
+  background: var(--surface-muted);
 }
 
 .list-cell {

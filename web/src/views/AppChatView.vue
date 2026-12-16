@@ -446,20 +446,16 @@ function formatTime(value: string) {
 .msg-body {
   padding: 10px 13px;
   border-radius: 12px;
-  background: #f1f5fb;
+  background: var(--surface-muted);
   white-space: pre-wrap;
   word-break: break-word;
   line-height: 1.65;
   font-size: 13.5px;
 }
 
-:root[data-theme='dark'] .msg-body {
-  background: #16223a;
-}
-
 .msg.user .msg-body {
-  background: linear-gradient(135deg, #2563eb, #4f7cf5);
-  color: #fff;
+  background: var(--primary);
+  color: var(--primary-on);
 }
 
 .caret {
@@ -482,11 +478,7 @@ function formatTime(value: string) {
   border: 1px dashed var(--border);
   border-radius: 10px;
   padding: 10px 12px;
-  background: #f8fafc;
-}
-
-:root[data-theme='dark'] .citations {
-  background: #0f1828;
+  background: var(--surface-muted);
 }
 
 .citations-title {
@@ -574,8 +566,8 @@ function formatTime(value: string) {
   gap: 6px;
   padding: 3px 10px;
   border-radius: 999px;
-  background: #eef4fd;
-  color: #2a5aa8;
+  background: var(--info-soft);
+  color: var(--info-text);
   font-size: 12px;
 }
 
