@@ -27,11 +27,15 @@
       <div v-for="app in apps" :key="app.id" class="card link-card">
         <div class="row">
           <div class="title space">{{ app.name }}</div>
+          <span v-if="app.published" class="tag tag-ready">已发布</span>
           <span class="tag tag-flow">{{ nodeCount(app) }} 个节点</span>
         </div>
         <div class="desc">{{ app.description || '未填写描述' }}</div>
         <div class="row mt-16">
           <RouterLink :to="`/workflows/${app.id}`" class="btn btn-sm btn-primary">打开画布</RouterLink>
+          <button class="btn btn-sm" :disabled="busy" @click="togglePublish(app)">
+            {{ app.published ? '取消发布' : '发布到门户' }}
+          </button>
           <button class="btn btn-sm btn-danger" @click="remove(app)">删除</button>
           <span class="space" />
           <span class="muted">{{ formatTime(app.updatedAt) }}</span>
@@ -77,6 +81,22 @@ async function create() {
       description: draftDesc.value.trim() || undefined
     })
     router.push(`/workflows/${app.id}`)
+  } catch (err) {
+    error.value = (err as Error).message
+  } finally {
+    busy.value = false
+  }
+}
+
+async function togglePublish(app: StudioApp) {
+  busy.value = true
+  error.value = ''
+  try {
+    const updated = await studioApi.updateApp(app.id, { published: !app.published })
+    const index = apps.value.findIndex((item) => item.id === app.id)
+    if (index >= 0) {
+      apps.value[index] = updated
+    }
   } catch (err) {
     error.value = (err as Error).message
   } finally {

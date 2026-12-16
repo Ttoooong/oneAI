@@ -4,6 +4,7 @@ import com.oneai.account.AuthContext;
 import com.oneai.account.QuotaService;
 import com.oneai.common.api.ApiError;
 import com.oneai.common.api.ApiResult;
+import com.oneai.common.error.ApiException;
 import com.oneai.common.sse.Sse;
 import com.oneai.contract.studio.StudioDtos.AgentChatRequest;
 import com.oneai.contract.studio.StudioDtos.AppView;
@@ -206,6 +207,7 @@ public class StudioController {
 
         chatStreamExecutor.execute(() -> {
             try {
+                String logId = null;
                 if (workflow) {
                     // 工作流一次性产出，把结果切成片段以保持与对话应用一致的事件序列
                     unifiedChatService.streamWorkflow(tenantId, appId, request,
@@ -224,16 +226,22 @@ public class StudioController {
                             throw new IllegalStateException("客户端已断开", ex);
                         }
                     });
-                    chatLogService.record(tenantId, appId, userId, request.message(), answer);
+                    logId = chatLogService.record(tenantId, appId, userId, request.message(), answer).getId();
                 }
+                // 对话类应用返回 logId 供前端点赞/点踩；工作流没有问答日志，返回空对象
+                String donePayload = logId == null ? "{}" : "{\"logId\":\"" + logId + "\"}";
                 emitter.send(SseEmitter.event().name(Sse.EVENT_DONE)
-                        .data("{}", MediaType.APPLICATION_JSON));
+                        .data(donePayload, MediaType.APPLICATION_JSON));
                 emitter.complete();
             } catch (Exception ex) {
                 log.warn("app stream failed", ex);
+                // 上游限流、额度耗尽等业务错误需要原样告诉用户，否则前端只能显示"生成回答失败"
+                ApiException apiEx = ex instanceof ApiException known ? known : null;
+                String code = apiEx == null ? "INTERNAL" : apiEx.type().name();
+                String message = apiEx == null ? "生成回答失败" : apiEx.getMessage();
                 try {
                     emitter.send(SseEmitter.event().name(Sse.EVENT_ERROR)
-                            .data(ApiResult.fail("stream", ApiError.of("INTERNAL", "生成回答失败")),
+                            .data(ApiResult.fail("stream", ApiError.of(code, message)),
                                     MediaType.APPLICATION_JSON));
                 } catch (IOException ignored) {
                     // 客户端已断开，无需再次写入
