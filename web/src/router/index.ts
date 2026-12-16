@@ -127,8 +127,8 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'apps',
         name: 'apps',
-        component: () => import('@/views/AppListView.vue'),
-        meta: { title: '应用' }
+        component: () => import('@/views/PortalView.vue'),
+        meta: { title: '应用门户' }
       },
       {
         path: 'apps/:appId',

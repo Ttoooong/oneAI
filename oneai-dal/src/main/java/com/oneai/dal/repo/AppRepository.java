@@ -11,9 +11,14 @@ public interface AppRepository extends JpaRepository<AppEntity, String> {
 
     List<AppEntity> findByTenantIdAndTypeOrderByUpdatedAtDesc(String tenantId, String type);
 
+    /** 门户用：已发布的应用，按更新时间倒序。 */
+    List<AppEntity> findByTenantIdAndPublishedTrueOrderByUpdatedAtDesc(String tenantId);
+
     Optional<AppEntity> findByIdAndTenantId(String id, String tenantId);
 
     long countByTenantId(String tenantId);
 
     long countByTenantIdAndType(String tenantId, String type);
+
+    long countByTenantIdAndPublishedFalse(String tenantId);
 }

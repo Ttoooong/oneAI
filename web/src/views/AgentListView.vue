@@ -25,7 +25,11 @@
     </div>
     <div v-else class="grid-cards">
       <div v-for="app in apps" :key="app.id" class="card link-card">
-        <div class="title">{{ app.name }}</div>
+        <div class="row">
+          <div class="title">{{ app.name }}</div>
+          <span class="space" />
+          <span v-if="app.published" class="tag tag-ready">已发布</span>
+        </div>
         <div class="desc">{{ app.description || '未填写描述' }}</div>
         <div class="row row-wrap mt-16">
           <span class="tag tag-flow">{{ count(app, 'knowledgeBaseIds') }} 个知识库</span>
@@ -34,6 +38,9 @@
         </div>
         <div class="row mt-16">
           <RouterLink :to="`/agents/${app.id}`" class="btn btn-sm btn-primary">打开配置</RouterLink>
+          <button class="btn btn-sm" :disabled="busy" @click="togglePublish(app)">
+            {{ app.published ? '取消发布' : '发布到门户' }}
+          </button>
           <button class="btn btn-sm btn-danger" @click="remove(app)">删除</button>
           <span class="space" />
           <span class="muted">{{ formatTime(app.updatedAt) }}</span>
@@ -79,6 +86,22 @@ async function create() {
       description: draftDesc.value.trim() || undefined
     })
     router.push(`/agents/${app.id}`)
+  } catch (err) {
+    error.value = (err as Error).message
+  } finally {
+    busy.value = false
+  }
+}
+
+async function togglePublish(app: StudioApp) {
+  busy.value = true
+  error.value = ''
+  try {
+    const updated = await studioApi.updateApp(app.id, { published: !app.published })
+    const index = apps.value.findIndex((item) => item.id === app.id)
+    if (index >= 0) {
+      apps.value[index] = updated
+    }
   } catch (err) {
     error.value = (err as Error).message
   } finally {

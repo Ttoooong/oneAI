@@ -43,6 +43,26 @@ public final class StudioDtos {
             Map<String, Object> config) {
     }
 
+    /**
+     * 门户条目：一个已发布应用的对外展示信息。
+     *
+     * <p>门户面向最终用户，只暴露名称、描述、类型与开场白，不暴露内部配置；
+     * 三种应用类型（对话应用 / 工作流 / Agent）统一在此列出，用户点进去即可对话。
+     */
+    public record PortalItem(
+            String id,
+            String name,
+            String type,
+            String description,
+            String icon,
+            String openingMessage,
+            Instant updatedAt) {
+    }
+
+    /** 门户应用列表：已发布应用 + 当前用户的草稿数量提示。 */
+    public record PortalView(List<PortalItem> published, long draftCount) {
+    }
+
     public record UpdateAppRequest(
             @Size(max = 128) String name,
             @Size(max = 512) String description,

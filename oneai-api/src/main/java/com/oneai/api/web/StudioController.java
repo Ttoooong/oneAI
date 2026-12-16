@@ -12,6 +12,7 @@ import com.oneai.contract.studio.StudioDtos.ChatLogView;
 import com.oneai.contract.studio.StudioDtos.CreateAppRequest;
 import com.oneai.contract.studio.StudioDtos.CreateTriggerRequest;
 import com.oneai.contract.studio.StudioDtos.OverviewView;
+import com.oneai.contract.studio.StudioDtos.PortalView;
 import com.oneai.contract.studio.StudioDtos.ReplayRunRequest;
 import com.oneai.contract.studio.StudioDtos.RunWorkflowRequest;
 import com.oneai.contract.studio.StudioDtos.TriggerView;
@@ -21,7 +22,9 @@ import com.oneai.studio.AgentChatService;
 import com.oneai.studio.AppService;
 import com.oneai.studio.ChatLogService;
 import com.oneai.studio.OverviewService;
+import com.oneai.studio.PortalService;
 import com.oneai.studio.TriggerService;
+import com.oneai.studio.UnifiedChatService;
 import com.oneai.studio.WorkflowEngine;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -59,12 +62,15 @@ public class StudioController {
     private final ChatLogService chatLogService;
     private final TriggerService triggerService;
     private final QuotaService quotaService;
+    private final PortalService portalService;
+    private final UnifiedChatService unifiedChatService;
     private final Executor chatStreamExecutor;
 
     public StudioController(AppService appService, WorkflowEngine workflowEngine,
                             AgentChatService agentChatService, OverviewService overviewService,
                             ChatLogService chatLogService, TriggerService triggerService,
-                            QuotaService quotaService,
+                            QuotaService quotaService, PortalService portalService,
+                            UnifiedChatService unifiedChatService,
                             @Qualifier("chatStreamExecutor") Executor chatStreamExecutor) {
         this.appService = appService;
         this.workflowEngine = workflowEngine;
@@ -73,7 +79,15 @@ public class StudioController {
         this.chatLogService = chatLogService;
         this.triggerService = triggerService;
         this.quotaService = quotaService;
+        this.portalService = portalService;
+        this.unifiedChatService = unifiedChatService;
         this.chatStreamExecutor = chatStreamExecutor;
+    }
+
+    /** 门户：已发布应用列表，供终端用户直接进入对话。 */
+    @GetMapping("/portal")
+    public ApiResult<PortalView> portal(HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest), portalService.portal(AuthContext.tenantId()));
     }
 
     @GetMapping("/overview")
@@ -187,26 +201,36 @@ public class StudioController {
         quotaService.check(tenantId);
 
         SseEmitter emitter = new SseEmitter(0L);
-        AgentChatService.Preparation preparation = agentChatService.prepare(tenantId, appId, request);
+        boolean workflow = UnifiedChatService.TYPE_WORKFLOW.equals(
+                appService.require(tenantId, appId).getType());
 
         chatStreamExecutor.execute(() -> {
             try {
-                emitter.send(SseEmitter.event().name(Sse.EVENT_CITATIONS)
-                        .data(preparation.citations(), MediaType.APPLICATION_JSON));
-                String answer = agentChatService.streamAnswer(tenantId, userId, preparation, delta -> {
-                    try {
-                        emitter.send(SseEmitter.event().name(Sse.EVENT_DELTA)
-                                .data(delta, MediaType.TEXT_PLAIN));
-                    } catch (IOException ex) {
-                        throw new IllegalStateException("客户端已断开", ex);
-                    }
-                });
-                String logId = chatLogService.record(tenantId, appId, userId, request.message(), answer).getId();
+                if (workflow) {
+                    // 工作流一次性产出，把结果切成片段以保持与对话应用一致的事件序列
+                    unifiedChatService.streamWorkflow(tenantId, appId, request,
+                            citation -> send(emitter, Sse.EVENT_CITATIONS, citation, MediaType.APPLICATION_JSON),
+                            delta -> send(emitter, Sse.EVENT_DELTA, delta, MediaType.TEXT_PLAIN));
+                } else {
+                    AgentChatService.Preparation preparation =
+                            unifiedChatService.prepare(tenantId, appId, request);
+                    emitter.send(SseEmitter.event().name(Sse.EVENT_CITATIONS)
+                            .data(preparation.citations(), MediaType.APPLICATION_JSON));
+                    String answer = agentChatService.streamAnswer(tenantId, userId, preparation, delta -> {
+                        try {
+                            emitter.send(SseEmitter.event().name(Sse.EVENT_DELTA)
+                                    .data(delta, MediaType.TEXT_PLAIN));
+                        } catch (IOException ex) {
+                            throw new IllegalStateException("客户端已断开", ex);
+                        }
+                    });
+                    chatLogService.record(tenantId, appId, userId, request.message(), answer);
+                }
                 emitter.send(SseEmitter.event().name(Sse.EVENT_DONE)
-                        .data("{\"logId\":\"" + logId + "\"}", MediaType.APPLICATION_JSON));
+                        .data("{}", MediaType.APPLICATION_JSON));
                 emitter.complete();
             } catch (Exception ex) {
-                log.warn("agent stream failed", ex);
+                log.warn("app stream failed", ex);
                 try {
                     emitter.send(SseEmitter.event().name(Sse.EVENT_ERROR)
                             .data(ApiResult.fail("stream", ApiError.of("INTERNAL", "生成回答失败")),
@@ -218,5 +242,13 @@ public class StudioController {
             }
         });
         return emitter;
+    }
+
+    private static void send(SseEmitter emitter, String event, Object data, MediaType type) {
+        try {
+            emitter.send(SseEmitter.event().name(event).data(data, type));
+        } catch (IOException ex) {
+            throw new IllegalStateException("客户端已断开", ex);
+        }
     }
 }

@@ -10,7 +10,7 @@ const THEME_KEY = 'oneai.theme'
 const dict: Record<Locale, Record<string, string>> = {
   zh: {
     dashboard: '工作台',
-    apps: '应用',
+    apps: '应用门户',
     chat: '对话',
     workflows: '工作流平台',
     agents: 'Agent 平台',
@@ -29,8 +29,7 @@ const dict: Record<Locale, Record<string, string>> = {
   },
   en: {
     dashboard: 'Dashboard',
-    apps: 'Apps',
-    chat: 'Chat',
+    apps: 'Apps',    chat: 'Chat',
     workflows: 'Workflows',
     agents: 'Agents',
     mcp: 'MCP Hub',

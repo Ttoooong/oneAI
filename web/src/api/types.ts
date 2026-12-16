@@ -298,6 +298,23 @@ export interface StudioOverview {
   recentApps: StudioApp[]
 }
 
+/** 门户条目：已发布应用的对外展示信息。 */
+export interface PortalItem {
+  id: string
+  name: string
+  type: string
+  description: string | null
+  icon: string | null
+  openingMessage: string
+  updatedAt: string
+}
+
+/** 门户列表：已发布应用 + 草稿数量。 */
+export interface Portal {
+  published: PortalItem[]
+  draftCount: number
+}
+
 /** 应用对话日志。 */
 export interface ChatLog {
   id: string

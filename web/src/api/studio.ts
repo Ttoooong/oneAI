@@ -5,6 +5,7 @@
 import { del, get, post, put } from './client'
 import type {
   McpServer,
+  Portal,
   Skill,
   SkillParam,
   StudioApp,
@@ -14,6 +15,8 @@ import type {
 
 export const studioApi = {
   overview: () => get<StudioOverview>('/studio/overview'),
+  /** 门户：已发布应用列表，终端用户从这里进入对话。 */
+  portal: () => get<Portal>('/studio/portal'),
 
   apps: (type?: string) => get<StudioApp[]>(`/studio/apps${type ? `?type=${type}` : ''}`),
   app: (appId: string) => get<StudioApp>(`/studio/apps/${appId}`),

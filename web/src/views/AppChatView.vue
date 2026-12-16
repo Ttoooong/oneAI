@@ -2,12 +2,13 @@
   <div class="app-chat">
     <section class="conversation">
       <div class="row chat-head">
-        <RouterLink to="/apps" class="btn btn-sm">返回</RouterLink>
+        <RouterLink to="/apps" class="btn btn-sm">返回门户</RouterLink>
         <div class="head-text">
-          <div class="head-name">{{ app?.name || '对话应用' }}</div>
-          <div class="muted small">{{ app?.description || '控制台对话' }}</div>
+          <div class="head-name">{{ app?.name || '应用' }}</div>
+          <div class="muted small">{{ app?.description || '直接与应用对话' }}</div>
         </div>
         <span class="space" />
+        <span v-if="appType" class="tag" :class="typeClass">{{ typeLabel }}</span>
         <button class="btn btn-sm" :disabled="loadingLogs" @click="toggleHistory">
           {{ showHistory ? '收起历史' : '历史记录' }}
         </button>
@@ -17,8 +18,9 @@
 
       <div ref="messageBox" class="messages">
         <div v-if="!messages.length" class="welcome">
-          <h2>{{ app?.name || '对话应用' }}</h2>
-          <p>输入问题开始对话。答案会带上引用来源，可点赞或点踩用于后续优化。</p>
+          <h2>{{ app?.name || '应用' }}</h2>
+          <p v-if="isWorkflow">描述你的需求，应用会按既定流程处理并给出结果。</p>
+          <p v-else>输入问题开始对话。答案会带上引用来源，可点赞或点踩用于后续优化。</p>
         </div>
 
         <div v-for="msg in messages" :key="msg.id" :class="['msg', msg.role]">
@@ -55,7 +57,7 @@
         </div>
       </div>
 
-      <div v-if="variables.length" class="variables">
+      <div v-if="variables.length && !isWorkflow" class="variables">
         <div v-for="item in variables" :key="item.name" class="variable">
           <label :for="`var-${item.name}`">{{ item.label }}</label>
           <input
@@ -83,7 +85,7 @@
             @keydown.ctrl.enter="send"
           ></textarea>
           <div class="send-col">
-            <button class="btn" :disabled="uploading || sending" @click="pickFile">
+            <button v-if="!isWorkflow" class="btn" :disabled="uploading || sending" @click="pickFile">
               {{ uploading ? '上传中' : '附件' }}
             </button>
             <button class="btn btn-primary" :disabled="!input.trim() || sending" @click="send">
@@ -91,7 +93,7 @@
               {{ sending ? '生成中' : '发送' }}
             </button>
           </div>
-          <input ref="fileInput" type="file" class="hidden-input" @change="onFilePicked" />
+          <input v-if="!isWorkflow" ref="fileInput" type="file" class="hidden-input" @change="onFilePicked" />
         </div>
       </div>
     </section>
@@ -176,7 +178,34 @@ onMounted(async () => {
   const opening = app.value?.config?.openingMessage
   if (typeof opening === 'string' && opening.trim()) {
     messages.value.push({ id: uid(), role: 'assistant', content: opening.trim() })
+  } else if (isWorkflow.value) {
+    messages.value.push({
+      id: uid(),
+      role: 'assistant',
+      content: '描述你的需求，我会按既定流程处理。'
+    })
   }
+})
+
+const appType = computed(() => app.value?.type || '')
+const isWorkflow = computed(() => appType.value === 'WORKFLOW')
+const typeLabel = computed(() => {
+  if (isWorkflow.value) {
+    return '工作流'
+  }
+  if (appType.value === 'AGENT') {
+    return 'Agent'
+  }
+  return '对话'
+})
+const typeClass = computed(() => {
+  if (isWorkflow.value) {
+    return 'tag-flow'
+  }
+  if (appType.value === 'AGENT') {
+    return 'tag-agent'
+  }
+  return ''
 })
 
 watch(messages, () => scrollToBottom(), { deep: true })
