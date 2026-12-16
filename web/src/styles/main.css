@@ -1,7 +1,7 @@
 /*
  * 设计 token
  *
- * 浅色主题：雾白银灰底 + 焦橙主色；深色主题：墨绿底 + 银灰字 + 酸绿高亮。
+ * 浅色主题：雾白银灰底 + 焦橙主色；深色主题：暖炭黑底 + 琥珀金主色 + 多彩强调。
  * 所有组件只允许引用这里的变量，禁止再写死具体色值。
  */
 :root {
@@ -32,11 +32,11 @@
   --primary-on: #ffffff;
   --primary-ring: rgba(251, 94, 13, 0.16);
 
-  /* 强调色：酸绿，用于深色主题的高亮与状态强调 */
-  --accent: #58eb04;
-  --accent-hover: #6dfb1f;
-  --accent-soft: #eafbdd;
-  --accent-text: #33660a;
+  /* 强调色：琥珀金，用于高亮与次级强调（与主色焦橙同族但更亮） */
+  --accent: #d98c0b;
+  --accent-hover: #f0a017;
+  --accent-soft: #fdf3dd;
+  --accent-text: #8f5c0c;
 
   /* 语义状态色 */
   --danger: #d93a2b;
@@ -80,17 +80,17 @@
   --node-tool: #a8552d;
   --node-tool-soft: #fdf0e6;
 
-  /* 图表系列色：前两个为品牌相邻色，之后为邻近色扩展 */
+  /* 图表系列色：焦橙领衔，之后依次为青蓝、品红、琥珀、翠绿 */
   --series-1: #fb5e0d;
-  --series-2: #58eb04;
-  --series-3: #2a6f8f;
-  --series-4: #b45a7a;
-  --series-5: #d98c0b;
+  --series-2: #2a6f8f;
+  --series-3: #b45a7a;
+  --series-4: #5346b8;
+  --series-5: #1f9e5a;
   --series-other: #b4c4d1;
 
   /* 代码块固定深色，不随主题变化 */
-  --code-bg: #16251f;
-  --code-text: #d7e5dd;
+  --code-bg: #1b1d21;
+  --code-text: #dfe4ea;
 
   /* 工作流画布：网格点、连线、端口 */
   --canvas-bg: #fbfcfe;
@@ -99,22 +99,22 @@
   --canvas-note: #fffbe8;
   --canvas-note-text: #6b5a15;
 
-  /* 侧边栏：固定深色，独立于内容区主题 */
-  --side-bg: #0d2320;
-  --side-bg-2: #123029;
-  --side-bg-3: #0a2f28;
-  --side-text: #e4f2ea;
-  --side-text-dim: #9dbdae;
-  --side-text-faint: #6f8f83;
-  --side-border: rgba(228, 242, 234, 0.1);
-  --side-hover: rgba(228, 242, 234, 0.07);
-  --side-active-bg: rgba(88, 235, 4, 0.16);
-  --side-active-text: #d6f7b8;
-  --side-icon-bg: rgba(228, 242, 234, 0.09);
-  --side-avatar-bg: rgba(88, 235, 4, 0.18);
-  --side-avatar-border: rgba(88, 235, 4, 0.3);
-  --side-avatar-text: #c7f0da;
-  --side-dot: #58eb04;
+  /* 侧边栏：固定深炭色，独立于内容区主题 */
+  --side-bg: #16181c;
+  --side-bg-2: #1d2025;
+  --side-bg-3: #14161a;
+  --side-text: #e8ecf0;
+  --side-text-dim: #9aa5b1;
+  --side-text-faint: #6b7681;
+  --side-border: rgba(232, 236, 240, 0.1);
+  --side-hover: rgba(232, 236, 240, 0.07);
+  --side-active-bg: rgba(251, 94, 13, 0.16);
+  --side-active-text: #ffc7a3;
+  --side-icon-bg: rgba(232, 236, 240, 0.09);
+  --side-avatar-bg: rgba(217, 140, 11, 0.2);
+  --side-avatar-border: rgba(217, 140, 11, 0.34);
+  --side-avatar-text: #f2cd8e;
+  --side-dot: #d98c0b;
 
   /* 顶栏：半透明浮层，底色随主题 */
   --topbar-bg: rgba(255, 255, 255, 0.85);
@@ -627,44 +627,44 @@ td {
   }
 }
 
-/* ---- 主题：深色模式（墨绿 + 银灰 + 酸绿） ---- */
+/* ---- 主题：深色模式（暖炭黑底 + 琥珀金主色 + 多彩强调） ---- */
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --bg: #062320;
-  --surface: #0a2e29;
-  --surface-muted: #0e3a33;
-  --surface-sunken: #041c18;
+  --bg: #131417;
+  --surface: #1a1c20;
+  --surface-muted: #212429;
+  --surface-sunken: #0e0f11;
 
-  --border: #1a4a42;
-  --border-strong: #2a6357;
+  --border: #2b2e34;
+  --border-strong: #3d4149;
 
-  --text: #e4f2ea;
-  --text-muted: #9dbdae;
-  --text-subtle: #6f8f83;
+  --text: #e8ecf0;
+  --text-muted: #9aa5b1;
+  --text-subtle: #6b7681;
 
-  --primary: #58eb04;
-  --primary-hover: #6dfb1f;
-  --primary-active: #7dff38;
-  --primary-soft: #14321b;
-  --primary-soft-strong: #1d4a25;
-  --primary-text: #a6f578;
-  --primary-on: #062320;
-  --primary-ring: rgba(88, 235, 4, 0.18);
+  --primary: #e0912f;
+  --primary-hover: #f0a849;
+  --primary-active: #f7bd6b;
+  --primary-soft: #33260f;
+  --primary-soft-strong: #4a3616;
+  --primary-text: #f5c583;
+  --primary-on: #1a1208;
+  --primary-ring: rgba(224, 145, 47, 0.2);
 
   --accent: #fb5e0d;
   --accent-hover: #ff7a34;
   --accent-soft: #3a1a08;
   --accent-text: #ffab73;
 
-  --danger: #f4695a;
+  --danger: #ef6a5a;
   --danger-soft: #3a1512;
   --danger-border: #5e2620;
   --danger-text: #f7a79c;
-  --success: #46d38a;
-  --success-soft: #0d2e1f;
-  --success-border: #1d4d37;
-  --success-text: #8fe3b6;
+  --success: #5aa87a;
+  --success-soft: #14291f;
+  --success-border: #234535;
+  --success-text: #9ed4b6;
   --warning: #f0b429;
   --warning-soft: #33240a;
   --warning-border: #55401a;
@@ -674,47 +674,47 @@ td {
   --info-border: #1c4457;
   --info-text: #9fd6ec;
 
-  --hue-flow: #7fc4e3;
+  --hue-flow: #62b6d9;
   --hue-flow-soft: #0c2833;
   --hue-agent: #f0a878;
   --hue-agent-soft: #33200f;
-  --hue-skill: #6bd4ac;
-  --hue-skill-soft: #0b2b22;
-  --hue-mcp: #b0a8f5;
-  --hue-mcp-soft: #1e1b3d;
-  --hue-plugin: #f0a0bd;
-  --hue-plugin-soft: #331624;
+  --hue-skill: #5aa87a;
+  --hue-skill-soft: #14291f;
+  --hue-mcp: #a98bf5;
+  --hue-mcp-soft: #221c40;
+  --hue-plugin: #ef7fa5;
+  --hue-plugin-soft: #351724;
 
-  --node-basic: #9dbdae;
-  --node-basic-soft: #0e3a33;
-  --node-ai: #b0a8f5;
-  --node-ai-soft: #1e1b3d;
-  --node-kb: #7fc4e3;
+  --node-basic: #b4bcc6;
+  --node-basic-soft: #24272c;
+  --node-ai: #a98bf5;
+  --node-ai-soft: #221c40;
+  --node-kb: #62b6d9;
   --node-kb-soft: #0c2833;
-  --node-logic: #e8c46a;
-  --node-logic-soft: #33260b;
+  --node-logic: #f0b429;
+  --node-logic-soft: #33240a;
   --node-tool: #f0a878;
   --node-tool-soft: #33200f;
 
-  --series-1: #58eb04;
-  --series-2: #fb5e0d;
-  --series-3: #7fc4e3;
-  --series-4: #f0a0bd;
-  --series-5: #f0b429;
-  --series-other: #4d7a6e;
+  --series-1: #e0912f;
+  --series-2: #62b6d9;
+  --series-3: #ef7fa5;
+  --series-4: #a98bf5;
+  --series-5: #5aa87a;
+  --series-other: #4b5158;
 
-  --topbar-bg: rgba(6, 35, 32, 0.85);
+  --topbar-bg: rgba(19, 20, 23, 0.86);
 
-  --canvas-bg: #041a17;
-  --canvas-dot: #12403a;
-  --canvas-edge: #3d6b60;
+  --canvas-bg: #101114;
+  --canvas-dot: #26292e;
+  --canvas-edge: #4a5058;
   --canvas-note: #2b2410;
   --canvas-note-text: #f0d98a;
 
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 30px -14px rgba(0, 0, 0, 0.7);
-  --shadow-brand: 0 4px 14px -4px rgba(88, 235, 4, 0.3);
-  --shadow-lg: 0 24px 60px -20px rgba(0, 0, 0, 0.6);
-  --mask-bg: rgba(2, 15, 12, 0.62);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.45), 0 12px 30px -14px rgba(0, 0, 0, 0.75);
+  --shadow-brand: 0 4px 14px -4px rgba(224, 145, 47, 0.34);
+  --shadow-lg: 0 24px 60px -20px rgba(0, 0, 0, 0.65);
+  --mask-bg: rgba(8, 8, 10, 0.66);
 }
 
 /* 深色主题下表格与悬停需要更暗的面，否则与卡片同色会失去层次 */

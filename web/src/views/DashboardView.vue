@@ -232,15 +232,15 @@ onMounted(load)
 }
 
 .stat-2 {
-  border-top: 3px solid var(--series-3);
+  border-top: 3px solid var(--series-2);
 }
 
 .stat-3 {
-  border-top: 3px solid var(--series-5);
+  border-top: 3px solid var(--series-4);
 }
 
 .stat-4 {
-  border-top: 3px solid var(--series-4);
+  border-top: 3px solid var(--series-3);
 }
 
 .bar {
