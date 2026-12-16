@@ -103,7 +103,8 @@ const groups = computed(() => [
   {
     title: ui.t('resources'),
     items: [
-      { to: '/apps', label: ui.t('apps'), icon: '应' },      { to: '/knowledge-bases', label: ui.t('knowledge'), icon: '知' },
+      { to: '/apps', label: ui.t('apps'), icon: '应' },
+      { to: '/knowledge-bases', label: ui.t('knowledge'), icon: '知' },
       { to: '/ontology', label: '知识图谱', icon: '谱' },
       { to: '/chat', label: ui.t('chat'), icon: '对' }
     ]
@@ -113,7 +114,9 @@ const groups = computed(() => [
     items: [
       { to: '/team', label: ui.t('team'), icon: '团' },
       { to: '/settings', label: ui.t('settings'), icon: '设' },
-      { to: '/api-keys', label: ui.t('apiKeys'), icon: 'K' }
+      { to: '/api-keys', label: ui.t('apiKeys'), icon: 'K' },
+      { to: '/models', label: '模型路由', icon: '模' },
+      { to: '/audit', label: '审计日志', icon: '审' }
     ]
   }
 ])

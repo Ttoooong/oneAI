@@ -15,8 +15,7 @@ import type {
 } from './types'
 
 export const kbApi = {
-  list: () => get<KbView[]>('/knowledge-bases'),
-  get: (kbId: string) => get<KbView>(`/knowledge-bases/${kbId}`),
+  list: () => get<KbView[]>('/knowledge-bases'),  get: (kbId: string) => get<KbView>(`/knowledge-bases/${kbId}`),
   create: (body: {
     name: string
     description?: string

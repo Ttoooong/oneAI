@@ -13,9 +13,11 @@ export type NodeFieldType =
   | 'switch'
   | 'kb-multi'
   | 'mcp-server'
+  | 'mcp-server-multi'
   | 'mcp-tool'
   | 'plugin'
   | 'workflow-app'
+  | 'skill-multi'
   | 'json'
   | 'list'
 
@@ -460,6 +462,41 @@ export const NODE_DEFS: NodeDef[] = [
       }
     ],
     defaults: { serverId: '', toolName: '', arguments: '{}' }
+  },
+  {
+    type: 'AGENT',
+    label: 'Agent 推理',
+    group: 'AI',
+    color: '#5b4bd6',
+    icon: '智',
+    desc: 'ReAct 循环：模型自主选择工具、执行并回填结果',
+    fields: [
+      {
+        key: 'systemPrompt',
+        label: '系统提示词',
+        type: 'textarea',
+        rows: 4,
+        placeholder: '你是一个严谨的助手，必要时调用工具。'
+      },
+      {
+        key: 'message',
+        label: '用户消息',
+        type: 'textarea',
+        rows: 3,
+        placeholder: '{{input}}',
+        help: '支持变量，例如 {{input}} 或 {{节点ID.text}}'
+      },
+      { key: 'mcpServerIds', label: '可用 MCP 服务器', type: 'mcp-server-multi' },
+      { key: 'skillIds', label: '可用技能', type: 'skill-multi' },
+      {
+        key: 'maxSteps',
+        label: '最大决策步数',
+        type: 'number',
+        placeholder: '6',
+        help: '1-12，超过后返回部分结果并标记失败'
+      }
+    ],
+    defaults: { systemPrompt: '', message: '{{input}}', mcpServerIds: [], skillIds: [], maxSteps: 6 }
   },
   {
     type: 'HTTP',

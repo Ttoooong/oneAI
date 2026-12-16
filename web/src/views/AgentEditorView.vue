@@ -83,7 +83,9 @@
           </label>
         </div>
         <div class="muted">
-          手动模式下可输入 <code>/tool 工具名 {"参数":"值"}</code> 或 <code>/plugin 插件名 {"参数":"值"}</code>。
+          已启用真实工具调用（服务端 <code>oneai.ai.provider=spring-ai</code>）时，模型会自行决定是否调用工具，
+          每一步都会记录在运行轨迹里；未启用时可用 <code>/tool 工具名 {"参数":"值"}</code> 或
+          <code>/plugin 插件名 {"参数":"值"}</code> 手动触发。
         </div>
       </div>
 
@@ -97,6 +99,22 @@
           <div v-if="!messages.length" class="empty">发送一条消息试试，例如「介绍一下你自己」。</div>
           <div v-for="(message, index) in messages" :key="index" class="msg" :class="message.role">
             <div class="msg-role">{{ message.role === 'user' ? '我' : 'Agent' }}</div>
+            <div v-if="message.steps?.length" class="traces">
+              <div
+                v-for="step in message.steps"
+                :key="step.seq"
+                class="trace"
+                :class="{ fail: step.ok === false }"
+              >
+                <span class="trace-seq">{{ step.seq }}</span>
+                <span class="trace-name">
+                  {{ step.type === 'ANSWER' ? '生成回答' : step.type === 'THOUGHT' ? '思考' : step.name || '工具' }}
+                </span>
+                <span v-if="step.arguments" class="trace-args">{{ step.arguments }}</span>
+                <span v-if="step.latencyMs" class="trace-meta">{{ step.latencyMs }} ms</span>
+                <span v-if="step.ok === false" class="trace-fail">失败</span>
+              </div>
+            </div>
             <div class="msg-body">{{ message.content || (streaming ? '…' : '') }}</div>
             <div v-if="message.citations?.length" class="cites">
               <div v-for="(cite, i) in message.citations" :key="i" class="cite">
@@ -131,12 +149,14 @@ import { get, getToken } from '@/api/client'
 import { pluginApi } from '@/api/apps'
 import { studioApi } from '@/api/studio'
 import { streamChat } from '@/api/sse'
+import type { AgentTraceStep } from '@/api/sse'
 import type { Citation, KbView, McpServer, Plugin, Skill, StudioApp } from '@/api/types'
 
 interface PreviewMessage {
   role: 'user' | 'assistant'
   content: string
   citations?: Citation[]
+  steps?: AgentTraceStep[]
 }
 
 interface VariableDraft {
@@ -270,7 +290,7 @@ async function send() {
   draft.value = ''
   const history = messages.value.map((message) => ({ role: message.role, content: message.content }))
   messages.value.push({ role: 'user', content: text })
-  messages.value.push({ role: 'assistant', content: '', citations: [] })
+  messages.value.push({ role: 'assistant', content: '', citations: [], steps: [] })
   const target = messages.value[messages.value.length - 1]
   streaming.value = true
 
@@ -282,6 +302,22 @@ async function send() {
       {
         onCitations: (citations) => {
           target.citations = citations as Citation[]
+        },
+        onStep: (step) => {
+          target.steps?.push(step)
+        },
+        onToolCall: (step) => {
+          target.steps?.push(step)
+        },
+        onToolResult: (step) => {
+          const existing = target.steps?.find((item) => item.seq === step.seq)
+          if (existing) {
+            existing.ok = step.ok
+            existing.result = step.result
+            existing.latencyMs = step.latencyMs
+          } else {
+            target.steps?.push(step)
+          }
         },
         onDelta: (delta) => {
           target.content += delta
@@ -377,6 +413,49 @@ onMounted(load)
 
 .msg.user .msg-body {
   background: var(--primary-soft);
+}
+
+.traces {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.trace {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.trace-seq {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #eef2f7;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+}
+
+.trace-name {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.trace-args {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.trace-fail {
+  color: #c0392b;
 }
 
 .cites {

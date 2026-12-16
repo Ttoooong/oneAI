@@ -55,6 +55,10 @@ public class SkillEntity {
     @Column(name = "usage_count", nullable = false)
     private int usageCount;
 
+    /** 已发布的版本号，0 表示从未发布（执行时回退到当前草稿）。 */
+    @Column(name = "published_version", nullable = false)
+    private int publishedVersion;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 

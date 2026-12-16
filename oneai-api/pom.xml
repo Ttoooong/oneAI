@@ -26,11 +26,15 @@
     </dependency>
     <dependency>
       <groupId>com.oneai</groupId>
-      <artifactId>oneai-kb</artifactId>
+      <artifactId>oneai-model-gateway</artifactId>
     </dependency>
     <dependency>
       <groupId>com.oneai</groupId>
       <artifactId>oneai-graph</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.oneai</groupId>
+      <artifactId>oneai-kb</artifactId>
     </dependency>
     <dependency>
       <groupId>com.oneai</groupId>
@@ -47,6 +51,10 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-validation</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-core</artifactId>
     </dependency>
 
     <dependency>

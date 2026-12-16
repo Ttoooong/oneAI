@@ -6,7 +6,9 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.oneai.ai.ChatModel;
 import com.oneai.ai.ModelMessage;
+import com.oneai.ai.TokenCounter;
 import com.oneai.ai.UpstreamHttpClientFactory;
+import com.oneai.ai.UsageAwareChatModel;
 import com.oneai.common.error.ApiException;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -26,7 +28,7 @@ import org.slf4j.LoggerFactory;
 /**
  * OpenAI 兼容协议的流式对话实现（/chat/completions，stream=true）。
  */
-public class OpenAiChatModel implements ChatModel {
+public class OpenAiChatModel implements ChatModel, UsageAwareChatModel {
 
     private static final Logger log = LoggerFactory.getLogger(OpenAiChatModel.class);
 
@@ -56,21 +58,12 @@ public class OpenAiChatModel implements ChatModel {
 
     @Override
     public void stream(List<ModelMessage> messages, Consumer<String> onDelta) {
-        ObjectNode body = objectMapper.createObjectNode();
-        body.put("model", model);
-        body.put("stream", true);
-        ArrayNode array = body.putArray("messages");
-        for (ModelMessage message : messages) {
-            ObjectNode item = array.addObject();
-            item.put("role", message.role());
-            item.put("content", message.content());
-        }
-
         HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/chat/completions"))
                 .timeout(Duration.ofMinutes(5))
                 .header("Content-Type", "application/json")
                 .header("Authorization", "Bearer " + apiKey)
-                .POST(HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8))
+                .POST(HttpRequest.BodyPublishers.ofString(buildBody(messages, true).toString(),
+                        StandardCharsets.UTF_8))
                 .build();
 
         try {
@@ -107,6 +100,56 @@ public class OpenAiChatModel implements ChatModel {
             Thread.currentThread().interrupt();
             throw ApiException.upstream("调用上游模型被中断");
         }
+    }
+
+    /** 非流式调用：解析上游 usage，缺失时本地估算并标记。 */
+    @Override
+    public Completion complete(List<ModelMessage> messages) {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/chat/completions"))
+                .timeout(Duration.ofMinutes(5))
+                .header("Content-Type", "application/json")
+                .header("Authorization", "Bearer " + apiKey)
+                .POST(HttpRequest.BodyPublishers.ofString(buildBody(messages, false).toString(),
+                        StandardCharsets.UTF_8))
+                .build();
+        try {
+            HttpResponse<String> response =
+                    httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() / 100 != 2) {
+                log.warn("upstream chat failed status={}", response.statusCode());
+                throw ApiException.upstream("上游模型返回异常状态：" + response.statusCode());
+            }
+            JsonNode root = objectMapper.readTree(response.body());
+            String content = root.path("choices").path(0).path("message").path("content").asText("");
+            JsonNode usage = root.path("usage");
+            int promptTokens = usage.path("prompt_tokens").asInt(-1);
+            int completionTokens = usage.path("completion_tokens").asInt(-1);
+            boolean estimated = promptTokens < 0 || completionTokens < 0;
+            if (estimated) {
+                promptTokens = messages.stream()
+                        .mapToInt(message -> TokenCounter.estimate(message.content())).sum();
+                completionTokens = TokenCounter.estimate(content);
+            }
+            return new Completion(content, promptTokens, completionTokens, estimated);
+        } catch (IOException ex) {
+            throw ApiException.upstream("调用上游模型失败：" + ex.getMessage());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw ApiException.upstream("调用上游模型被中断");
+        }
+    }
+
+    private ObjectNode buildBody(List<ModelMessage> messages, boolean stream) {
+        ObjectNode body = objectMapper.createObjectNode();
+        body.put("model", model);
+        body.put("stream", stream);
+        ArrayNode array = body.putArray("messages");
+        for (ModelMessage message : messages) {
+            ObjectNode item = array.addObject();
+            item.put("role", message.role());
+            item.put("content", message.content());
+        }
+        return body;
     }
 
     private String extractDelta(String payload) {

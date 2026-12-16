@@ -4,10 +4,13 @@
 
 import { del, get, post, put } from './client'
 import type {
+  AggregateMcpTool,
   McpServer,
   Portal,
+  QuotaPolicy,
   Skill,
   SkillParam,
+  SkillVersion,
   StudioApp,
   StudioOverview,
   WorkflowRun
@@ -61,6 +64,13 @@ export const studioApi = {
       toolName,
       arguments: args
     }),
+  mcpHealth: () => post<McpServer[]>('/studio/mcp/health'),
+  aggregateMcpTools: () => get<AggregateMcpTool[]>('/studio/mcp/aggregate/tools'),
+
+  quotas: () => get<QuotaPolicy[]>('/studio/quotas'),
+  createQuota: (body: { scope: string; target: string; limitPerMinute: number; enabled?: boolean }) =>
+    post<QuotaPolicy>('/studio/quotas', body),
+  deleteQuota: (policyId: string) => del<void>(`/studio/quotas/${policyId}`),
 
   skills: () => get<Skill[]>('/studio/skills'),
   createSkill: (body: {
@@ -83,6 +93,9 @@ export const studioApi = {
     }
   ) => put<Skill>(`/studio/skills/${skillId}`, body),
   deleteSkill: (skillId: string) => del<void>(`/studio/skills/${skillId}`),
+  publishSkill: (skillId: string, changelog?: string) =>
+    post<SkillVersion>(`/studio/skills/${skillId}/publish`, { changelog }),
+  skillVersions: (skillId: string) => get<SkillVersion[]>(`/studio/skills/${skillId}/versions`),
   runSkill: (skillId: string, input: string) =>
     post<{ output: string; promptTokens: number; completionTokens: number }>(
       `/studio/skills/${skillId}/run`,

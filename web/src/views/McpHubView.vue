@@ -5,7 +5,12 @@
         <h1 class="page-title">MCP Hub</h1>
         <p class="page-sub">注册 MCP 服务器后即可发现其工具，并直接试调用；Agent 与工作流也能引用这些工具。</p>
       </div>
-      <button class="btn btn-primary" @click="creating = !creating">注册服务器</button>
+      <div class="row">
+        <button class="btn" :disabled="healthChecking" @click="healthCheck">
+          {{ healthChecking ? '检查中...' : '健康检查' }}
+        </button>
+        <button class="btn btn-primary" @click="creating = !creating">注册服务器</button>
+      </div>
     </div>
 
     <div v-if="error" class="alert alert-error">{{ error }}</div>
@@ -39,6 +44,12 @@
           <span v-if="!server.enabled" class="tag">已停用</span>
           <span class="space" />
           <span class="muted mono">{{ server.endpoint }}</span>
+        </div>
+        <div class="row row-wrap meta">
+          <span class="muted">最近检查：{{ server.lastCheckedAt ? formatTime(server.lastCheckedAt) : '未检查' }}</span>
+          <span v-if="server.consecutiveFailures" class="tag tag-failed">
+            连续失败 {{ server.consecutiveFailures }} 次
+          </span>
         </div>
         <div v-if="server.lastError" class="alert alert-error mt-16">{{ server.lastError }}</div>
 
@@ -76,18 +87,68 @@
       </div>
       <div v-if="toolResult" class="code-block mt-16">{{ toolResult }}</div>
     </div>
+
+    <section class="card card-pad quota-panel">
+      <div class="row">
+        <h2 class="section-title">工具配额</h2>
+        <span class="space" />
+        <span class="muted">按分钟限制工具 / 技能调用，超限返回 429</span>
+      </div>
+      <div class="row row-wrap mt-16">
+        <select v-model="quotaDraft.scope" class="select" style="max-width: 120px">
+          <option value="TOOL">工具</option>
+          <option value="SKILL">技能</option>
+        </select>
+        <input v-model="quotaDraft.target" class="input" style="max-width: 200px"
+          placeholder="工具/技能名，* 表示全部" />
+        <input v-model.number="quotaDraft.limit" class="input" type="number" min="1"
+          style="max-width: 130px" placeholder="次 / 分钟" />
+        <button class="btn btn-primary" :disabled="quotaBusy || !quotaDraft.target.trim() || !quotaDraft.limit"
+          @click="createQuota">添加策略</button>
+      </div>
+      <table v-if="quotas.length">
+        <thead>
+          <tr>
+            <th>维度</th>
+            <th>目标</th>
+            <th>限制</th>
+            <th>状态</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="policy in quotas" :key="policy.id">
+            <td>{{ policy.scope === 'SKILL' ? '技能' : '工具' }}</td>
+            <td><code>{{ policy.target }}</code></td>
+            <td>{{ policy.limitPerMinute }} 次 / 分钟</td>
+            <td>
+              <span class="tag" :class="policy.enabled ? 'tag-ready' : 'tag-failed'">
+                {{ policy.enabled ? '启用' : '停用' }}
+              </span>
+            </td>
+            <td class="right">
+              <button class="btn btn-sm btn-danger" @click="removeQuota(policy)">删除</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <div v-else class="empty">未配置配额，默认不限制</div>
+    </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { studioApi } from '@/api/studio'
-import type { McpServer, McpTool } from '@/api/types'
+import type { McpServer, McpTool, QuotaPolicy } from '@/api/types'
 
 const servers = ref<McpServer[]>([])
+const quotas = ref<QuotaPolicy[]>([])
 const loading = ref(true)
 const busy = ref(false)
 const calling = ref(false)
+const healthChecking = ref(false)
+const quotaBusy = ref(false)
 const error = ref('')
 const tip = ref('')
 
@@ -95,6 +156,8 @@ const creating = ref(false)
 const draftName = ref('')
 const draftEndpoint = ref('http://localhost:8080/mcp')
 const draftTransport = ref('HTTP')
+
+const quotaDraft = reactive({ scope: 'TOOL', target: '', limit: 60 })
 
 const activeServer = ref<McpServer | null>(null)
 const activeTool = ref<{ tool: McpTool } | null>(null)
@@ -105,12 +168,65 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    servers.value = await studioApi.mcpServers()
+    const [serverList, quotaList] = await Promise.all([
+      studioApi.mcpServers(),
+      studioApi.quotas()
+    ])
+    servers.value = serverList
+    quotas.value = quotaList
   } catch (err) {
     error.value = (err as Error).message
   } finally {
     loading.value = false
   }
+}
+
+async function healthCheck() {
+  healthChecking.value = true
+  error.value = ''
+  try {
+    servers.value = await studioApi.mcpHealth()
+    tip.value = '健康检查完成'
+    window.setTimeout(() => {
+      tip.value = ''
+    }, 2000)
+  } catch (err) {
+    error.value = (err as Error).message
+  } finally {
+    healthChecking.value = false
+  }
+}
+
+async function createQuota() {
+  quotaBusy.value = true
+  error.value = ''
+  try {
+    const policy = await studioApi.createQuota({
+      scope: quotaDraft.scope,
+      target: quotaDraft.target.trim(),
+      limitPerMinute: quotaDraft.limit
+    })
+    quotas.value = [policy, ...quotas.value]
+    quotaDraft.target = ''
+  } catch (err) {
+    error.value = (err as Error).message
+  } finally {
+    quotaBusy.value = false
+  }
+}
+
+async function removeQuota(policy: QuotaPolicy) {
+  try {
+    await studioApi.deleteQuota(policy.id)
+    quotas.value = quotas.value.filter((item) => item.id !== policy.id)
+  } catch (err) {
+    error.value = (err as Error).message
+  }
+}
+
+function formatTime(value: string) {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('zh-CN')
 }
 
 async function create() {
@@ -283,5 +399,36 @@ onMounted(load)
 .inspector-title {
   font-size: 14px;
   font-weight: 600;
+}
+
+.meta {
+  margin-top: 8px;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.quota-panel {
+  margin-top: 18px;
+}
+
+.quota-panel .section-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.quota-panel table {
+  margin-top: 14px;
+}
+
+.right {
+  text-align: right;
+}
+
+code {
+  font-size: 12.5px;
+  background: #f1f5fb;
+  padding: 1px 6px;
+  border-radius: 4px;
 }
 </style>

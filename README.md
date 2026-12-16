@@ -8,7 +8,7 @@
 
 <p>
   <img src="https://img.shields.io/badge/Java-17-orange?style=flat-square" alt="Java 17" />
-  <img src="https://img.shields.io/badge/Spring%20Boot-3.3-6DB33F?style=flat-square" alt="Spring Boot 3.3" />
+  <img src="https://img.shields.io/badge/Spring%20Boot-3.5-6DB33F?style=flat-square" alt="Spring Boot 3.5" />
   <img src="https://img.shields.io/badge/Vue-3.5-42B883?style=flat-square" alt="Vue 3" />
   <img src="https://img.shields.io/badge/Vite-6-646CFF?style=flat-square" alt="Vite 6" />
   <img src="https://img.shields.io/badge/MySQL-8-4479A1?style=flat-square" alt="MySQL 8" />
@@ -97,7 +97,8 @@
 | **可视化工作流** | 20 类节点全部真实可执行，覆盖基础、AI、知识库、逻辑、工具五大分组；支持分支、循环、并行、变量、JS 沙箱代码节点，完整运行历史与逐步明细 |
 | **Agent 编排** | 可视化绑定系统提示词、知识库、技能与 MCP 工具，支持多变量、开场白、SSE 流式对话与引用展示 |
 | **MCP 工具生态** | 标准 JSON-RPC 2.0 over HTTP（Streamable HTTP / SSE）客户端；注册服务器自动发现工具，支持刷新、启停、在线试调用 |
-| **Skills 技能中心** | 将提示词方法论沉淀为可复用技能，支持参数声明与在线试运行，可被任意 Agent 引用；技能与工具「即插即用」 |
+| **Skills 技能中心** | 将提示词方法论沉淀为可复用技能，支持参数声明、版本发布与在线试运行，可被任意 Agent 引用 |
+| **模型网关与治理** | OpenAI 兼容 `/v1/*` 网关：多供应商模型目录、别名路由与熔断、租户令牌桶限流、用量计费；审计日志与请求追踪；MCP 健康检查自动降级 |
 | **企业级底座** | 全链路多租户隔离、JWT 与 `oai_` API Key、用量统计、ArchUnit 架构分层强制校验、容器化部署 |
 
 ---
@@ -145,14 +146,15 @@ flowchart LR
     ST --> LLM[大模型 / 向量模型]
 ```
 
-### 模块划分（11 个 Maven 模块）
+### 模块划分（12 个 Maven 模块）
 
 | 模块 | 职责 |
 |---|---|
 | `oneai-common` | 统一响应、错误类型、全局异常、请求追踪、SSE 协议 |
 | `oneai-contract` | 对外 DTO，不依赖任何实现模块 |
 | `oneai-dal` | JPA 实体与仓储、对象存储抽象 |
-| `oneai-ai` | 模型抽象与实现（Anthropic / MiniMax / OpenAI / Fake） |
+| `oneai-ai` | 模型抽象与实现（Anthropic / MiniMax / OpenAI / Spring AI / Fake）、ReAct 引擎与工具注册表 |
+| `oneai-model-gateway` | OpenAI 兼容模型网关：模型目录、别名路由、熔断、令牌桶限流、用量计费 |
 | `oneai-kb` | 知识库、文档解析、分块、检索、向量库适配 |
 | `oneai-chat` | 会话管理与流式对话 |
 | `oneai-studio` | 应用、工作流引擎、Agent 对话、MCP 客户端、技能、概览 |
@@ -169,7 +171,9 @@ flowchart LR
 - **SSE 事件协议**：`citations` → `delta` → `done` / `error`，流式生成不占用数据库事务
 - **代码节点沙箱**：Nashorn ES5 执行，`ClassFilter` 拒绝一切 Java 类访问，5 秒超时与输出截断
 - **知识图谱引擎**：关系型存储 + 两跳切片展开，内置缺口分析（对象无实例、关系无边）与健康度检查
-- **MCP 标准协议**：支持标准 `initialize` 握手、`Mcp-Session-Id` 会话、JSON 与 SSE 两种响应解析
+- **MCP 标准协议**：支持标准 `initialize` 握手、`Mcp-Session-Id` 会话、JSON 与 SSE 两种响应解析，带健康检查与连续失败降级
+- **Agent ReAct 编排**：多步推理与工具调用（MCP / 内置 / 插件），每步轨迹落库可回放与审计
+- **模型网关**：`/v1/*` OpenAI 兼容协议，按模型别名路由并支持熔断、令牌桶限流、上游用量优先计费
 - **文档与查询分别编码**：向量模型区分 `db` / `query` 编码空间
 
 ---
@@ -291,6 +295,8 @@ powershell -ExecutionPolicy Bypass -File scripts\launch.ps1
 | 知识图谱本体 | `GET/POST /api/v1/ontology/spaces`、`/types`、`/instances`、`/edges`、`/mappings`、`/issues/analyze`、`/packages`、`/graph/expand`、`/search` |
 | MCP | `GET/POST /api/v1/studio/mcp/servers`、`POST /{id}/refresh`、`POST /{id}/tools/call` |
 | 技能 | `GET/POST /api/v1/studio/skills`、`POST /{skillId}/run` |
+| 模型网关 | `GET /v1/models`、`POST /v1/chat/completions`（流式/非流式）、`POST /v1/embeddings` |
+| 模型治理 | `GET /api/v1/models/catalog`、`/providers`、`/definitions`、`/routes`；`GET /api/v1/audit` |
 | 开放接口 | `GET /api/v1/usage`、`POST /api/v1/api-keys` |
 
 鉴权：`Authorization: Bearer <JWT 或 oai_ 开头的 API Key>`。
@@ -324,7 +330,7 @@ scripts\verify-kb.ps1                # 分块、QA 训练、混合检索、分�
 oneai/
 ├── oneai-common/  oneai-contract/  oneai-dal/  oneai-ai/
 ├── oneai-kb/  oneai-chat/  oneai-studio/  oneai-graph/  oneai-account/
-├── oneai-api/  oneai-bootstrap/
+├── oneai-model-gateway/  oneai-api/  oneai-bootstrap/
 ├── web/                           # Vue 3 + Vite SSR
 │   ├── src/views/                 # 页面
 │   ├── src/components/ontology/   # 知识图谱全景画布与面板

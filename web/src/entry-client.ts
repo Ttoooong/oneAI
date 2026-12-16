@@ -1,7 +1,7 @@
 import { createApp } from './app'
 
 /**
- * 客户端入口：接管服务端渲染出的 HTML，并挂载应用。
+ * 应用入口：创建应用并挂载。控制台为纯 SPA，无服务端渲染。
  */
 const { app, router } = createApp()
 

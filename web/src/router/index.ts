@@ -159,6 +159,18 @@ const routes: RouteRecordRaw[] = [
         name: 'settings',
         component: () => import('@/views/SettingsView.vue'),
         meta: { title: '设置' }
+      },
+      {
+        path: 'models',
+        name: 'models',
+        component: () => import('@/views/ModelCatalogView.vue'),
+        meta: { title: '模型路由' }
+      },
+      {
+        path: 'audit',
+        name: 'audit',
+        component: () => import('@/views/AuditView.vue'),
+        meta: { title: '审计日志' }
       }
     ]
   },

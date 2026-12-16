@@ -5,12 +5,17 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.oneai.ai.ChatModel;
 import com.oneai.ai.ModelMessage;
 import com.oneai.ai.TokenCounter;
+import com.oneai.ai.agent.AgentResult;
+import com.oneai.ai.agent.AgentStep;
+import com.oneai.ai.agent.ReActEngine;
+import com.oneai.ai.agent.ToolSpec;
 import com.oneai.common.error.ApiException;
 import com.oneai.contract.chat.ChatDtos.Citation;
 import com.oneai.contract.studio.StudioDtos.AgentChatMessage;
 import com.oneai.contract.studio.StudioDtos.AgentChatRequest;
 import com.oneai.contract.studio.StudioDtos.McpToolView;
 import com.oneai.contract.studio.StudioDtos.SkillParam;
+import com.oneai.contract.studio.StudioDtos.ToolView;
 import com.oneai.dal.entity.AppEntity;
 import com.oneai.dal.entity.FileEntity;
 import com.oneai.dal.entity.McpServerEntity;
@@ -33,6 +38,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -69,12 +75,17 @@ public class AgentChatService {
     private final FileRepository fileRepository;
     private final ObjectStorage objectStorage;
     private final ObjectMapper objectMapper;
+    private final ToolRegistry toolRegistry;
+    private final ObjectProvider<ReActEngine> reActEngineProvider;
+    private final AgentRunService agentRunService;
 
     public AgentChatService(AppService appService, RetrievalService retrieval,
                             SkillRepository skillRepository, McpServerRepository mcpServerRepository,
                             McpService mcpService, PluginService pluginService, ChatModel chatModel,
                             UsageRecordRepository usageRepository, FileRepository fileRepository,
-                            ObjectStorage objectStorage, ObjectMapper objectMapper) {
+                            ObjectStorage objectStorage, ObjectMapper objectMapper,
+                            ToolRegistry toolRegistry, ObjectProvider<ReActEngine> reActEngineProvider,
+                            AgentRunService agentRunService) {
         this.appService = appService;
         this.retrieval = retrieval;
         this.skillRepository = skillRepository;
@@ -86,6 +97,13 @@ public class AgentChatService {
         this.fileRepository = fileRepository;
         this.objectStorage = objectStorage;
         this.objectMapper = objectMapper;
+        this.toolRegistry = toolRegistry;
+        this.reActEngineProvider = reActEngineProvider;
+        this.agentRunService = agentRunService;
+    }
+
+    /** 一次工具化 Agent 运行：准备上下文 + ReAct 轨迹 + 引用。 */
+    public record AgentRun(String runId, Preparation preparation, AgentResult result) {
     }
 
     public record Preparation(List<Citation> citations, List<ModelMessage> messages, int promptTokens) {
@@ -93,6 +111,17 @@ public class AgentChatService {
 
     @Transactional(readOnly = true)
     public Preparation prepare(String tenantId, String appId, AgentChatRequest request) {
+        return prepare(tenantId, appId, request, false);
+    }
+
+    /**
+     * 组装上下文。
+     *
+     * @param toolCalling true 表示走真实工具调用（ReAct），此时不再注入 {@code /tool} 指令；
+     *                    false 保留旧的显式指令模式，保证未启用 Spring AI 时行为不变
+     */
+    @Transactional(readOnly = true)
+    public Preparation prepare(String tenantId, String appId, AgentChatRequest request, boolean toolCalling) {
         AppEntity app = appService.require(tenantId, appId);
         if (!"AGENT".equals(app.getType()) && !"CHAT".equals(app.getType())) {
             throw ApiException.validation("该应用不支持对话");
@@ -129,7 +158,9 @@ public class AgentChatService {
             }
         }
         if (!tools.isEmpty()) {
-            messages.add(ModelMessage.system("可用工具（通过 /tool 工具名 {参数} 调用）：\n" + describeTools(tools)));
+            messages.add(ModelMessage.system(toolCalling
+                    ? "可用工具（需要时直接调用，参数必须符合 Schema，不要臆造）：\n" + describeTools(tools)
+                    : "可用工具（通过 /tool 工具名 {参数} 调用）：\n" + describeTools(tools)));
         }
 
         List<PluginEntity> plugins = pluginService.find(tenantId, stringList(config.get("pluginIds")));
@@ -161,19 +192,21 @@ public class AgentChatService {
         }
 
         String message = request.message().strip();
-        Matcher toolMatcher = TOOL_COMMAND.matcher(message);
-        Matcher pluginMatcher = PLUGIN_COMMAND.matcher(message);
-        if (toolMatcher.matches() && !serverIds.isEmpty()) {
-            String serverId = toolMatcher.group(1) == null ? serverIds.get(0) : toolMatcher.group(1);
-            String toolName = toolMatcher.group(2);
-            messages.add(ModelMessage.system(executeMcpTool(tenantId, serverId, toolName,
-                    parseArguments(toolMatcher.group(3)))));
-        } else if (pluginMatcher.matches()) {
-            messages.add(ModelMessage.system(executePlugin(tenantId, plugins, pluginMatcher.group(1),
-                    parseArguments(pluginMatcher.group(2)))));
-        } else if ("AUTO".equalsIgnoreCase(text(config.get("toolMode"), "MANUAL"))
-                && (!tools.isEmpty() || !plugins.isEmpty())) {
-            messages.add(ModelMessage.system(autoPlan(tenantId, tools, toolServers, plugins, message)));
+        if (!toolCalling) {
+            Matcher toolMatcher = TOOL_COMMAND.matcher(message);
+            Matcher pluginMatcher = PLUGIN_COMMAND.matcher(message);
+            if (toolMatcher.matches() && !serverIds.isEmpty()) {
+                String serverId = toolMatcher.group(1) == null ? serverIds.get(0) : toolMatcher.group(1);
+                String toolName = toolMatcher.group(2);
+                messages.add(ModelMessage.system(executeMcpTool(tenantId, serverId, toolName,
+                        parseArguments(toolMatcher.group(3)))));
+            } else if (pluginMatcher.matches()) {
+                messages.add(ModelMessage.system(executePlugin(tenantId, plugins, pluginMatcher.group(1),
+                        parseArguments(pluginMatcher.group(2)))));
+            } else if ("AUTO".equalsIgnoreCase(text(config.get("toolMode"), "MANUAL"))
+                    && (!tools.isEmpty() || !plugins.isEmpty())) {
+                messages.add(ModelMessage.system(autoPlan(tenantId, tools, toolServers, plugins, message)));
+            }
         }
 
         if (request.history() != null && !request.history().isEmpty()) {
@@ -202,18 +235,109 @@ public class AgentChatService {
             onDelta.accept(delta);
         });
         String content = answer.toString();
+        recordUsage(tenantId, userId, "AGENT", preparation.promptTokens(), TokenCounter.estimate(content));
+        return content;
+    }
 
+    /** 是否启用了真实工具调用（Spring AI 提供方）。 */
+    public boolean toolCallingAvailable() {
+        return reActEngineProvider.getIfAvailable() != null;
+    }
+
+    /** 列出应用当前可用的工具，来源与 Schema 一并返回，便于控制台排查"模型为什么没调工具"。 */
+    @Transactional(readOnly = true)
+    public List<ToolView> listTools(String tenantId, String userId, String appId) {
+        AppEntity app = appService.require(tenantId, appId);
+        Map<String, Object> config = appService.readJson(app.getConfig());
+        return toolRegistry.forApp(tenantId, userId,
+                        stringList(config.get("mcpServerIds")), stringList(config.get("skillIds")))
+                .stream()
+                .map(tool -> new ToolView(tool.name(), tool.description(), tool.source(), tool.inputSchema()))
+                .toList();
+    }
+
+    /**
+     * 执行带工具的 Agent 运行：准备上下文 → ReAct 循环 → 落轨迹 → 记用量。
+     *
+     * <p>刻意不加事务：模型调用与工具调用可能持续较久，不能长时间占用数据库连接。
+     *
+     * @param onStep     每步回调，用于 SSE 推送
+     * @param onPrepared 上下文就绪回调，用于先发 citations 再发 step
+     */
+    public AgentRun runWithTools(String tenantId, String userId, String appId, AgentChatRequest request,
+                                 Consumer<AgentStep> onStep, Consumer<Preparation> onPrepared) {
+        ReActEngine engine = reActEngineProvider.getIfAvailable();
+        if (engine == null) {
+            throw ApiException.validation("当前模型提供方未启用工具调用，请设置 oneai.ai.provider=spring-ai");
+        }
+        AppEntity app = appService.require(tenantId, appId);
+        Map<String, Object> config = appService.readJson(app.getConfig());
+        Preparation preparation = prepare(tenantId, appId, request, true);
+        if (onPrepared != null) {
+            onPrepared.accept(preparation);
+        }
+        List<ToolSpec> tools = toolRegistry.forApp(tenantId, userId,
+                stringList(config.get("mcpServerIds")), stringList(config.get("skillIds")));
+
+        List<AgentStep> collected = new ArrayList<>();
+        long begin = System.currentTimeMillis();
+        try {
+            AgentResult result = engine.run(new ReActEngine.AgentRequest(
+                    preparation.messages(), tools,
+                    intValue(config.get("maxSteps"), ReActEngine.DEFAULT_MAX_STEPS),
+                    longValue(config.get("timeoutMillis"), 60_000L),
+                    step -> {
+                        collected.add(step);
+                        if (onStep != null) {
+                            onStep.accept(step);
+                        }
+                    }));
+            String runId = agentRunService.saveSuccess(tenantId, userId, appId, request.message(),
+                    result, System.currentTimeMillis() - begin);
+            recordUsage(tenantId, userId, "AGENT", result.promptTokens(), result.completionTokens());
+            return new AgentRun(runId, preparation, result);
+        } catch (RuntimeException ex) {
+            agentRunService.saveFailure(tenantId, userId, appId, request.message(),
+                    ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage(),
+                    collected, System.currentTimeMillis() - begin);
+            throw ex;
+        }
+    }
+
+    private void recordUsage(String tenantId, String userId, String kind, int promptTokens,
+                             int completionTokens) {
         UsageRecordEntity usage = new UsageRecordEntity();
         usage.setId(UUID.randomUUID().toString());
         usage.setTenantId(tenantId);
         usage.setUserId(userId);
-        usage.setKind("AGENT");
+        usage.setKind(kind);
         usage.setModel(chatModel.name());
-        usage.setPromptTokens(preparation.promptTokens());
-        usage.setCompletionTokens(TokenCounter.estimate(content));
+        usage.setPromptTokens(promptTokens);
+        usage.setCompletionTokens(completionTokens);
         usage.setCreatedAt(Instant.now());
         usageRepository.save(usage);
-        return content;
+    }
+
+    private static int intValue(Object value, int fallback) {
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        try {
+            return Integer.parseInt(String.valueOf(value));
+        } catch (NumberFormatException ex) {
+            return fallback;
+        }
+    }
+
+    private static long longValue(Object value, long fallback) {
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        try {
+            return Long.parseLong(String.valueOf(value));
+        } catch (NumberFormatException ex) {
+            return fallback;
+        }
     }
 
     private String executeMcpTool(String tenantId, String serverId, String toolName, Map<String, Object> arguments) {

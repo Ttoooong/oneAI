@@ -146,6 +146,30 @@
               </label>
             </div>
 
+            <div v-else-if="field.type === 'mcp-server-multi'" class="check-list">
+              <div v-if="!mcpServers.length" class="muted">还没有 MCP 服务器，请先到 MCP Hub 注册。</div>
+              <label v-for="server in mcpServers" :key="server.id" class="check-row">
+                <input
+                  type="checkbox"
+                  :checked="(selected.config[field.key] || []).includes(server.id)"
+                  @change="toggleInArray(selected.config, field.key, server.id)"
+                />
+                {{ server.name }}
+              </label>
+            </div>
+
+            <div v-else-if="field.type === 'skill-multi'" class="check-list">
+              <div v-if="!skills.length" class="muted">暂无可选技能。</div>
+              <label v-for="skill in skills" :key="skill.id" class="check-row">
+                <input
+                  type="checkbox"
+                  :checked="(selected.config[field.key] || []).includes(skill.id)"
+                  @change="toggleInArray(selected.config, field.key, skill.id)"
+                />
+                {{ skill.name }}
+              </label>
+            </div>
+
             <select v-else-if="field.type === 'mcp-server'" v-model="selected.config[field.key]" class="select">
               <option value="">请选择 MCP 服务器</option>
               <option v-for="server in mcpServers" :key="server.id" :value="server.id">{{ server.name }}</option>
@@ -381,6 +405,7 @@ import type {
   McpServer,
   McpTool,
   Plugin,
+  Skill,
   StudioApp,
   WorkflowEdge,
   WorkflowNode,
@@ -416,6 +441,7 @@ const plugins = ref<Plugin[]>([])
 const workflowApps = ref<StudioApp[]>([])
 const triggers = ref<WorkflowTrigger[]>([])
 const triggerForm = reactive({ type: 'WEBHOOK', cron: '0 9 * * *', input: '' })
+const skills = ref<Skill[]>([])
 
 const canvasRef = ref<HTMLElement | null>(null)
 const error = ref('')
@@ -501,12 +527,13 @@ async function load() {
   error.value = ''
   loaded.value = false
   try {
-    const [detail, kbs, servers, pluginList, workflowList] = await Promise.all([
+    const [detail, kbs, servers, pluginList, workflowList, skillList] = await Promise.all([
       studioApi.app(appId.value),
       get<KbView[]>('/knowledge-bases').catch(() => [] as KbView[]),
       studioApi.mcpServers().catch(() => [] as McpServer[]),
       pluginApi.list().catch(() => [] as Plugin[]),
-      studioApi.apps('WORKFLOW').catch(() => [] as StudioApp[])
+      studioApi.apps('WORKFLOW').catch(() => [] as StudioApp[]),
+      studioApi.skills().catch(() => [] as Skill[])
     ])
     app.value = detail
     name.value = detail.name
@@ -517,6 +544,7 @@ async function load() {
     mcpServers.value = servers
     plugins.value = pluginList
     workflowApps.value = workflowList.filter((item) => item.id !== appId.value)
+    skills.value = skillList
     selectedId.value = nodes.value.length ? nodes.value[0].id : ''
   } catch (err) {
     error.value = (err as Error).message

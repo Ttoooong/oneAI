@@ -1,5 +1,6 @@
 package com.oneai.contract.studio;
 
+import com.oneai.contract.chat.ChatDtos.Citation;
 import com.oneai.contract.usage.UsageDtos.UsageSummary;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -125,6 +126,30 @@ public final class StudioDtos {
             List<String> fileIds) {
     }
 
+    /** Agent 单步轨迹：THOUGHT / TOOL_CALL / ANSWER。 */
+    public record AgentStepView(int seq, String type, String toolName, String arguments,
+                                String result, long latencyMs, boolean ok) {
+    }
+
+    /** Agent 运行结果：最终回答 + 轨迹 + 引用 + token 估算。 */
+    public record AgentRunView(String runId, String output, List<AgentStepView> steps,
+                               List<Citation> citations, int promptTokens, int completionTokens) {
+    }
+
+    /** 运行历史摘要。 */
+    public record AgentRunSummaryView(String id, String appId, String status, String input, String output,
+                                      int stepCount, int promptTokens, int completionTokens,
+                                      long durationMs, String error, java.time.Instant createdAt) {
+    }
+
+    /** 运行详情：摘要 + 完整轨迹。 */
+    public record AgentRunDetailView(AgentRunSummaryView run, List<AgentStepView> steps) {
+    }
+
+    /** 应用当前可用的工具（MCP / 技能），供控制台展示与调试。 */
+    public record ToolView(String name, String description, String source, String inputSchema) {
+    }
+
     public record McpToolView(String name, String description, Map<String, Object> inputSchema) {
     }
 
@@ -138,7 +163,14 @@ public final class StudioDtos {
             String lastError,
             List<McpToolView> tools,
             Map<String, String> headers,
+            Instant lastCheckedAt,
+            int consecutiveFailures,
             Instant createdAt) {
+    }
+
+    /** 聚合工具：跨 MCP 服务器的统一工具视图。 */
+    public record AggregateToolView(String serverId, String serverName, String name,
+                                    String description, Map<String, Object> inputSchema) {
     }
 
     public record CreateMcpServerRequest(
@@ -168,8 +200,28 @@ public final class StudioDtos {
             boolean enabled,
             boolean builtin,
             int usageCount,
+            int publishedVersion,
             Instant createdAt,
             Instant updatedAt) {
+    }
+
+    public record PublishSkillRequest(@Size(max = 512) String changelog) {
+    }
+
+    public record SkillVersionView(String id, String skillId, int version, String prompt,
+                                   List<SkillParam> params, String changelog, String publishedBy,
+                                   Instant publishedAt) {
+    }
+
+    public record QuotaPolicyView(String id, String scope, String target, int limitPerMinute,
+                                  boolean enabled, Instant createdAt) {
+    }
+
+    public record CreateQuotaPolicyRequest(
+            @NotBlank @Size(max = 16) String scope,
+            @NotBlank @Size(max = 128) String target,
+            Integer limitPerMinute,
+            Boolean enabled) {
     }
 
     public record CreateSkillRequest(

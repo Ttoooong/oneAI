@@ -34,6 +34,14 @@ public final class AuthContext {
         return current().userId();
     }
 
+    /** 管理操作鉴权：仅租户所有者与管理员可执行。 */
+    public static void requireAdmin() {
+        String role = current().role();
+        if (!"OWNER".equalsIgnoreCase(role) && !"ADMIN".equalsIgnoreCase(role)) {
+            throw ApiException.forbidden("仅租户管理员可执行该操作");
+        }
+    }
+
     public static void clear() {
         CURRENT.remove();
     }

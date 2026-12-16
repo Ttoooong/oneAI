@@ -38,7 +38,8 @@ public class WebConfig {
         FilterRegistrationBean<AuthFilter> bean = new FilterRegistrationBean<>(
                 new AuthFilter(jwtService, apiKeyService, objectMapper));
         bean.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
-        bean.addUrlPatterns("/api/*", "/v1/*");
+        // /v1/* 是 OpenAI 兼容网关，自行校验 oai_ 开放 Key 并返回标准 OpenAI 错误结构
+        bean.addUrlPatterns("/api/*");
         return bean;
     }
 

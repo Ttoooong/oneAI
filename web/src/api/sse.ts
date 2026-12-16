@@ -5,8 +5,22 @@
  * delta 为纯文本增量。
  */
 
+export interface AgentTraceStep {
+  seq: number
+  type: string
+  name?: string
+  arguments?: string | null
+  result?: string | null
+  ok?: boolean
+  latencyMs?: number
+  thought?: string | null
+}
+
 export interface StreamHandlers {
   onCitations?: (citations: unknown[]) => void
+  onStep?: (step: AgentTraceStep) => void
+  onToolCall?: (step: AgentTraceStep) => void
+  onToolResult?: (step: AgentTraceStep) => void
   onDelta?: (text: string) => void
   onDone?: (data?: Record<string, unknown>) => void
   onError?: (message: string) => void
@@ -110,6 +124,22 @@ function handleFrame(frame: string, handlers: StreamHandlers) {
       break
     case 'delta':
       handlers.onDelta?.(payload)
+      break
+    case 'step':
+    case 'tool_call':
+    case 'tool_result':
+      try {
+        const parsed = JSON.parse(payload) as AgentTraceStep
+        if (event === 'step') {
+          handlers.onStep?.(parsed)
+        } else if (event === 'tool_call') {
+          handlers.onToolCall?.(parsed)
+        } else {
+          handlers.onToolResult?.(parsed)
+        }
+      } catch {
+        // 轨迹事件解析失败不应打断主回答
+      }
       break
     case 'error':
       try {

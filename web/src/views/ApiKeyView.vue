@@ -25,8 +25,14 @@
           <div class="usage-label">请求数</div>
           <div class="usage-value">{{ summary.requestCount.toLocaleString() }}</div>
         </div>
+        <div class="usage-item">
+          <div class="usage-label">总成本</div>
+          <div class="usage-value">{{ summary.totalCost.toFixed(6) }}</div>
+        </div>
       </div>
-      <p class="usage-since">统计区间：近 {{ windowDays }} 天</p>
+      <p class="usage-since">
+        统计区间：近 {{ windowDays }} 天 · 其中 {{ summary.estimatedCount }} 次 token 为本地估算
+      </p>
     </section>
 
     <section class="card card-pad">
@@ -91,6 +97,8 @@
             <th>模型</th>
             <th>输入</th>
             <th>输出</th>
+            <th>成本</th>
+            <th>来源</th>
           </tr>
         </thead>
         <tbody>
@@ -100,10 +108,45 @@
             <td class="muted">{{ item.model }}</td>
             <td>{{ item.promptTokens }}</td>
             <td>{{ item.completionTokens }}</td>
+            <td>{{ Number(item.cost || 0).toFixed(6) }}</td>
+            <td>
+              <span class="tag" :class="item.estimated ? '' : 'tag-ready'">
+                {{ item.estimated ? '估算' : '上游' }}
+              </span>
+            </td>
           </tr>
         </tbody>
       </table>
       <div v-else class="empty">暂无用量记录</div>
+    </section>
+
+    <section class="card card-pad">
+      <div class="row">
+        <h2 class="section-title">按模型账单</h2>
+        <span class="space" />
+        <span class="muted">近 {{ windowDays }} 天累计成本 {{ Number(billing.totalCost || 0).toFixed(6) }}</span>
+      </div>
+      <table v-if="billing.byModel.length">
+        <thead>
+          <tr>
+            <th>模型</th>
+            <th>请求数</th>
+            <th>输入 token</th>
+            <th>输出 token</th>
+            <th>成本</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="bill in billing.byModel" :key="bill.model">
+            <td>{{ bill.model }}</td>
+            <td>{{ bill.requests }}</td>
+            <td>{{ bill.promptTokens }}</td>
+            <td>{{ bill.completionTokens }}</td>
+            <td>{{ Number(bill.cost || 0).toFixed(6) }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <div v-else class="empty">暂无账单数据</div>
     </section>
   </div>
 </template>
@@ -111,7 +154,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { ApiRequestError, get, post } from '@/api/client'
-import type { ApiKeyView, CreatedApiKey, UsageResponse } from '@/api/types'
+import type { ApiKeyView, BillingSummary, CreatedApiKey, UsageResponse } from '@/api/types'
 
 const keys = ref<ApiKeyView[]>([])
 const items = ref<UsageResponse['items']>([])
@@ -120,9 +163,20 @@ const summary = ref<UsageResponse['summary']>({
   completionTokens: 0,
   totalTokens: 0,
   requestCount: 0,
+  totalCost: 0,
+  estimatedCount: 0,
   since: ''
 })
 const windowDays = ref(30)
+const billing = ref<BillingSummary>({
+  since: '',
+  totalCost: 0,
+  totalTokens: 0,
+  requests: 0,
+  estimatedCount: 0,
+  byModel: [],
+  byDay: []
+})
 const showCreate = ref(false)
 const newName = ref('')
 const creating = ref(false)
@@ -170,13 +224,15 @@ onMounted(load)
 async function load() {
   error.value = ''
   try {
-    const [keyList, usageData] = await Promise.all([
+    const [keyList, usageData, billingData] = await Promise.all([
       get<ApiKeyView[]>('/api-keys'),
-      get<UsageResponse>(`/usage?windowDays=${windowDays.value}`)
+      get<UsageResponse>(`/usage?windowDays=${windowDays.value}`),
+      get<BillingSummary>(`/billing/summary?windowDays=${windowDays.value}`)
     ])
     keys.value = keyList
     items.value = usageData.items
     summary.value = usageData.summary
+    billing.value = billingData
   } catch (ex) {
     error.value = ex instanceof ApiRequestError ? ex.message : '加载失败'
   }
@@ -220,7 +276,7 @@ function formatTime(value: string) {
 
 .usage-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 12px;
 }
 
