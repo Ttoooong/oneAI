@@ -59,6 +59,23 @@
           返回 {{ type.functionSpec.returnType || '未定义' }} · 参数
           {{ type.functionSpec.parameters?.length || 0 }} 个
         </div>
+        <div v-if="type.kind === 'RULE' && type.ruleSpec" class="rule-line">
+          <span class="tag" :class="type.ruleSpec.asConstraint ? 'tag-warning' : 'tag-processing'">
+            {{ type.ruleSpec.asConstraint ? '约束' : '推理' }}
+          </span>
+          <span class="tag">{{ type.ruleSpec.severity || 'ERROR' }}</span>
+          <code class="rule-code">{{ type.ruleSpec.condition || '未设置条件' }}</code>
+        </div>
+        <div v-if="type.kind === 'RULE' && type.ruleSpec?.consequence" class="meta-line">
+          → {{ type.ruleSpec.consequence }}
+        </div>
+        <div v-if="type.kind === 'RESPONSIBILITY' && type.responsibilitySpec" class="meta-line">
+          {{ type.responsibilitySpec.orgUnit || '未归属组织' }} ·
+          {{ type.responsibilitySpec.role || '未设置角色' }}
+        </div>
+        <div v-if="type.kind === 'PROCESS' && type.processSpec" class="meta-line">
+          第 {{ type.processSpec.order ?? 1 }} 步 · {{ type.processSpec.owner || '未指定责任人' }}
+        </div>
 
         <footer class="type-foot">
           <button class="btn btn-sm" @click="openEdit(type)">编辑</button>
@@ -194,6 +211,118 @@
           </div>
         </div>
 
+        <div v-if="kind === 'RULE'" class="sub-block">
+          <div class="sub-title">规则定义</div>
+          <div class="form-grid">
+            <div class="field">
+              <label>作用对象类型</label>
+              <select v-model="form.ruleSpec.appliesToTypeApiName" class="select">
+                <option value="">全部对象类型</option>
+                <option v-for="item in objectTypes" :key="item.id" :value="item.apiName">
+                  {{ item.displayName }}
+                </option>
+              </select>
+            </div>
+            <div class="field">
+              <label>严重级别</label>
+              <select v-model="form.ruleSpec.severity" class="select">
+                <option value="ERROR">ERROR（阻止写入）</option>
+                <option value="WARN">WARN（仅提示）</option>
+                <option value="INFO">INFO</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label>条件表达式</label>
+            <input
+              v-model="form.ruleSpec.condition"
+              class="input"
+              placeholder="例如 price > 0 AND stock >= 10"
+            />
+            <p class="field-hint">
+              支持 = != &gt; &gt;= &lt; &lt;=、CONTAINS、STARTS WITH、IN (...)、IS EMPTY，用 AND / OR 组合。
+            </p>
+          </div>
+          <div class="field">
+            <label>结论 / 提示文案</label>
+            <textarea
+              v-model="form.ruleSpec.consequence"
+              class="textarea"
+              rows="2"
+              placeholder="例如 压力大于 10MPa 判定为高压件"
+            />
+          </div>
+          <div class="rule-switches">
+            <label class="check">
+              <input v-model="form.ruleSpec.asConstraint" type="checkbox" />
+              作为约束（条件不成立时阻止写入）
+            </label>
+            <label class="check">
+              <input v-model="form.ruleSpec.enabled" type="checkbox" />
+              启用
+            </label>
+          </div>
+        </div>
+
+        <div v-if="kind === 'RESPONSIBILITY'" class="sub-block">
+          <div class="sub-title">职责定义</div>
+          <div class="form-grid">
+            <div class="field">
+              <label>组织单元</label>
+              <input v-model="form.responsibilitySpec.orgUnit" class="input" placeholder="例如 传动事业部" />
+            </div>
+            <div class="field">
+              <label>角色</label>
+              <input v-model="form.responsibilitySpec.role" class="input" placeholder="例如 工艺工程师" />
+            </div>
+          </div>
+          <div class="field">
+            <label>职责说明</label>
+            <textarea
+              v-model="form.responsibilitySpec.duty"
+              class="textarea"
+              rows="2"
+              placeholder="例如 负责联轴器选型与校核"
+            />
+          </div>
+          <div class="field">
+            <label>上级职责 apiName</label>
+            <input v-model="form.responsibilitySpec.parentApiName" class="input" placeholder="选填" />
+          </div>
+        </div>
+
+        <div v-if="kind === 'PROCESS'" class="sub-block">
+          <div class="sub-title">流程定义</div>
+          <div class="form-grid">
+            <div class="field">
+              <label>阶段</label>
+              <input v-model="form.processSpec.stage" class="input" placeholder="例如 设计评审" />
+            </div>
+            <div class="field">
+              <label>顺序</label>
+              <input v-model.number="form.processSpec.order" type="number" class="input" placeholder="1" />
+            </div>
+            <div class="field">
+              <label>责任人</label>
+              <input v-model="form.processSpec.owner" class="input" placeholder="例如 张工" />
+            </div>
+            <div class="field">
+              <label>下一阶段 apiName</label>
+              <input v-model="form.processSpec.nextApiName" class="input" placeholder="选填" />
+            </div>
+          </div>
+          <div class="form-grid">
+            <div class="field">
+              <label>输入</label>
+              <input v-model="form.processSpec.inputs" class="input" placeholder="例如 需求单" />
+            </div>
+            <div class="field">
+              <label>输出</label>
+              <input v-model="form.processSpec.outputs" class="input" placeholder="例如 评审结论" />
+            </div>
+          </div>
+        </div>
+
         <div class="modal-actions">
           <button class="btn" @click="dialog = false">取消</button>
           <button class="btn btn-primary" :disabled="saving" @click="save">保存</button>
@@ -207,7 +336,10 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { ontologyApi, type OntologyGroup, type OntologyType, type PropertyDef } from '@/api/ontology'
 
-const props = defineProps<{ spaceId: string; kind: 'OBJECT' | 'RELATION' | 'ACTION' | 'FUNCTION' }>()
+const props = defineProps<{
+  spaceId: string
+  kind: 'OBJECT' | 'RELATION' | 'ACTION' | 'FUNCTION' | 'RULE' | 'RESPONSIBILITY' | 'PROCESS'
+}>()
 const emit = defineEmits<{ changed: [] }>()
 
 const types = ref<OntologyType[]>([])
@@ -243,6 +375,28 @@ const form = ref({
     parameters: [] as PropertyDef[],
     returnType: '',
     body: ''
+  },
+  ruleSpec: {
+    appliesToTypeApiName: '',
+    condition: '',
+    consequence: '',
+    severity: 'ERROR',
+    enabled: true,
+    asConstraint: false
+  },
+  responsibilitySpec: {
+    orgUnit: '',
+    role: '',
+    duty: '',
+    parentApiName: ''
+  },
+  processSpec: {
+    stage: '',
+    order: 1,
+    owner: '',
+    inputs: '',
+    outputs: '',
+    nextApiName: ''
   }
 })
 
@@ -271,6 +425,30 @@ const meta = computed(() => {
         badge: 'ACT',
         hint: '定义可以对图谱执行的操作，例如「调整额定扭矩」。',
         empty: '还没有动作类型。'
+      }
+    case 'RULE':
+      return {
+        title: '业务规则',
+        unit: '业务规则',
+        badge: 'RULE',
+        hint: '约束与推理：条件成立给出结论，或条件不成立时阻止写入。',
+        empty: '还没有业务规则。规则可用于数据校验与自动推理。'
+      }
+    case 'RESPONSIBILITY':
+      return {
+        title: '组织职责',
+        unit: '职责',
+        badge: 'ORG',
+        hint: '描述组织单元、角色与职责，补齐业务视角的第五个建模维度。',
+        empty: '还没有组织职责。'
+      }
+    case 'PROCESS':
+      return {
+        title: '流程逻辑',
+        unit: '流程阶段',
+        badge: 'FLOW',
+        hint: '定义业务阶段、顺序与责任人，串起上下游。',
+        empty: '还没有流程阶段。'
       }
     default:
       return {
@@ -322,7 +500,7 @@ async function load() {
   try {
     types.value = await ontologyApi.types(props.spaceId, props.kind)
     groups.value = await ontologyApi.groups(props.spaceId)
-    if (props.kind === 'RELATION') {
+    if (props.kind === 'RELATION' || props.kind === 'RULE') {
       objectTypes.value = await ontologyApi.types(props.spaceId, 'OBJECT')
     }
   } catch (e) {
@@ -345,7 +523,17 @@ function resetForm() {
       effectDescription: '',
       requiresApproval: false
     },
-    functionSpec: { parameters: [], returnType: '', body: '' }
+    functionSpec: { parameters: [], returnType: '', body: '' },
+    ruleSpec: {
+      appliesToTypeApiName: '',
+      condition: '',
+      consequence: '',
+      severity: 'ERROR',
+      enabled: true,
+      asConstraint: false
+    },
+    responsibilitySpec: { orgUnit: '', role: '', duty: '', parentApiName: '' },
+    processSpec: { stage: '', order: 1, owner: '', inputs: '', outputs: '', nextApiName: '' }
   }
 }
 
@@ -380,6 +568,28 @@ function openEdit(type: OntologyType) {
       parameters: (type.functionSpec?.parameters || []).map((prop) => ({ ...prop })),
       returnType: type.functionSpec?.returnType || '',
       body: type.functionSpec?.body || ''
+    },
+    ruleSpec: {
+      appliesToTypeApiName: type.ruleSpec?.appliesToTypeApiName || '',
+      condition: type.ruleSpec?.condition || '',
+      consequence: type.ruleSpec?.consequence || '',
+      severity: type.ruleSpec?.severity || 'ERROR',
+      enabled: type.ruleSpec?.enabled ?? true,
+      asConstraint: type.ruleSpec?.asConstraint ?? false
+    },
+    responsibilitySpec: {
+      orgUnit: type.responsibilitySpec?.orgUnit || '',
+      role: type.responsibilitySpec?.role || '',
+      duty: type.responsibilitySpec?.duty || '',
+      parentApiName: type.responsibilitySpec?.parentApiName || ''
+    },
+    processSpec: {
+      stage: type.processSpec?.stage || '',
+      order: type.processSpec?.order ?? 1,
+      owner: type.processSpec?.owner || '',
+      inputs: type.processSpec?.inputs || '',
+      outputs: type.processSpec?.outputs || '',
+      nextApiName: type.processSpec?.nextApiName || ''
     }
   }
   dialog.value = true
@@ -419,6 +629,12 @@ async function save() {
       payload.relationSpec = form.value.relationSpec
     } else if (props.kind === 'ACTION') {
       payload.actionSpec = { ...form.value.actionSpec, parameters: cleaned }
+    } else if (props.kind === 'RULE') {
+      payload.ruleSpec = { ...form.value.ruleSpec, appliesToTypeApiName: form.value.ruleSpec.appliesToTypeApiName || null }
+    } else if (props.kind === 'RESPONSIBILITY') {
+      payload.responsibilitySpec = form.value.responsibilitySpec
+    } else if (props.kind === 'PROCESS') {
+      payload.processSpec = form.value.processSpec
     } else {
       payload.functionSpec = { ...form.value.functionSpec, parameters: cleaned }
     }
@@ -569,6 +785,51 @@ function cardinalityText(value?: string) {
 .kind-function {
   background: var(--hue-mcp-soft);
   color: var(--hue-mcp);
+}
+
+.kind-rule {
+  background: var(--hue-agent-soft);
+  color: var(--hue-agent);
+}
+
+.kind-responsibility {
+  background: var(--hue-skill-soft);
+  color: var(--hue-skill);
+}
+
+.kind-process {
+  background: var(--hue-flow-soft);
+  color: var(--hue-flow);
+}
+
+.rule-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rule-code {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--surface-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  word-break: break-all;
+}
+
+.field-hint {
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  color: var(--text-subtle);
+}
+
+.rule-switches {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 4px;
 }
 
 .type-title {

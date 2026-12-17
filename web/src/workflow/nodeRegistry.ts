@@ -59,7 +59,7 @@ export interface NodeDef {
   branch?: 'boolean' | 'custom'
 }
 
-export const NODE_GROUPS = ['基础', 'AI', '知识库', '逻辑', '工具'] as const
+export const NODE_GROUPS = ['基础', 'AI', '知识库', '图谱', '逻辑', '工具'] as const
 
 const OPERATORS = [
   { label: '包含', value: 'contains' },
@@ -440,6 +440,86 @@ export const NODE_DEFS: NodeDef[] = [
         { id: 'a', label: '选项 A' },
         { id: 'b', label: '选项 B' }
       ]
+    }
+  },
+  {
+    type: 'GRAPH_QUERY',
+    label: '图谱查询',
+    group: '图谱',
+    color: '#0f766e',
+    icon: '图',
+    desc: '在本体空间里做语义检索、多跳扩展或 Text2Cypher 问图',
+    fields: [
+      {
+        key: 'spaceId',
+        label: '本体空间 ID',
+        type: 'text',
+        placeholder: '本体空间 id',
+        help: '可复制本体建模页地址栏的 space 参数'
+      },
+      {
+        key: 'mode',
+        label: '查询模式',
+        type: 'select',
+        options: [
+          { label: '语义检索（找实体）', value: 'search' },
+          { label: '邻域扩展（找关系）', value: 'expand' },
+          { label: 'Text2Cypher（问图）', value: 'cypher' }
+        ]
+      },
+      {
+        key: 'query',
+        label: '查询语句',
+        type: 'textarea',
+        rows: 3,
+        placeholder: '{{input}}',
+        help: '支持变量引用，例如 {{input}} 或 {{llm-1.text}}'
+      },
+      { key: 'topK', label: '召回条数', type: 'number', placeholder: '5' },
+      { key: 'maxHops', label: '扩展跳数', type: 'number', placeholder: '2' },
+      { key: 'nodeLimit', label: '节点上限', type: 'number', placeholder: '80' }
+    ],
+    defaults: { spaceId: '', mode: 'expand', query: '{{input}}', topK: 5, maxHops: 2, nodeLimit: 80 }
+  },
+  {
+    type: 'GRAPH_UPSERT',
+    label: '图谱写入',
+    group: '图谱',
+    color: '#0f766e',
+    icon: '存',
+    desc: '把上游结果写成本体实例，可按需连带建一条关系',
+    fields: [
+      { key: 'spaceId', label: '本体空间 ID', type: 'text', placeholder: '本体空间 id' },
+      { key: 'typeApiName', label: '对象类型 apiName', type: 'text', placeholder: '例如 Coupling' },
+      {
+        key: 'businessKey',
+        label: '业务主键',
+        type: 'text',
+        placeholder: '{{input}}',
+        help: '同类型下唯一；已存在则复用，不重复创建'
+      },
+      { key: 'title', label: '标题', type: 'text', placeholder: '{{input}}' },
+      {
+        key: 'properties',
+        label: '属性（JSON）',
+        type: 'json',
+        rows: 4,
+        placeholder: '{"material":"45#钢"}',
+        help: '支持变量占位，例如 {"torque":"{{llm-1.text}}"}'
+      },
+      { key: 'relationApiName', label: '关系类型 apiName（选填）', type: 'text', placeholder: '例如 AdaptiveTo' },
+      { key: 'targetTypeApiName', label: '目标对象类型（选填）', type: 'text', placeholder: '例如 Motor' },
+      { key: 'targetBusinessKey', label: '目标业务主键（选填）', type: 'text', placeholder: '目标实例主键' }
+    ],
+    defaults: {
+      spaceId: '',
+      typeApiName: '',
+      businessKey: '{{input}}',
+      title: '{{input}}',
+      properties: '{}',
+      relationApiName: '',
+      targetTypeApiName: '',
+      targetBusinessKey: ''
     }
   },
   {

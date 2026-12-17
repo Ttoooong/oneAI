@@ -79,6 +79,10 @@ public class OntologyGovernanceService {
         long relationTypes = types.stream().filter(t -> OntologyTypeService.KIND_RELATION.equals(t.getKind())).count();
         long actionTypes = types.stream().filter(t -> OntologyTypeService.KIND_ACTION.equals(t.getKind())).count();
         long functions = types.stream().filter(t -> OntologyTypeService.KIND_FUNCTION.equals(t.getKind())).count();
+        long ruleTypes = types.stream().filter(t -> OntologyTypeService.KIND_RULE.equals(t.getKind())).count();
+        long responsibilities = types.stream()
+                .filter(t -> OntologyTypeService.KIND_RESPONSIBILITY.equals(t.getKind())).count();
+        long processes = types.stream().filter(t -> OntologyTypeService.KIND_PROCESS.equals(t.getKind())).count();
         long groups = groupRepository.countByTenantIdAndSpaceId(tenantId, spaceId);
         long instances = instanceRepository.countByTenantIdAndSpaceId(tenantId, spaceId);
         long edges = edgeRepository.countByTenantIdAndSpaceId(tenantId, spaceId);
@@ -110,6 +114,9 @@ public class OntologyGovernanceService {
                 relationTypes,
                 actionTypes,
                 functions,
+                ruleTypes,
+                responsibilities,
+                processes,
                 groups,
                 instances,
                 edges,
@@ -161,6 +168,26 @@ public class OntologyGovernanceService {
             if (OntologyTypeService.KIND_RELATION.equals(type.getKind()) && definition.relationSpec() == null) {
                 issues.add(issue(tenantId, spaceId, KIND_HEALTH, "WARN", "RELATION_NO_SPEC",
                         "关系类型「" + type.getDisplayName() + "」没有定义两端类型，无法约束数据质量",
+                        "TYPE", type.getId()));
+            }
+            // 三个治理维度：规则缺条件、职责缺角色、流程缺负责人都会让推理无从下手
+            if (OntologyTypeService.KIND_RULE.equals(type.getKind())
+                    && (definition.ruleSpec() == null || isBlank(definition.ruleSpec().condition()))) {
+                issues.add(issue(tenantId, spaceId, KIND_HEALTH, "WARN", "RULE_NO_CONDITION",
+                        "业务规则「" + type.getDisplayName() + "」没有条件表达式，规则引擎无法求值",
+                        "TYPE", type.getId()));
+            }
+            if (OntologyTypeService.KIND_RESPONSIBILITY.equals(type.getKind())
+                    && (definition.responsibilitySpec() == null
+                    || isBlank(definition.responsibilitySpec().role()))) {
+                issues.add(issue(tenantId, spaceId, KIND_HEALTH, "WARN", "RESPONSIBILITY_NO_ROLE",
+                        "组织职责「" + type.getDisplayName() + "」没有填写角色",
+                        "TYPE", type.getId()));
+            }
+            if (OntologyTypeService.KIND_PROCESS.equals(type.getKind())
+                    && (definition.processSpec() == null || isBlank(definition.processSpec().owner()))) {
+                issues.add(issue(tenantId, spaceId, KIND_HEALTH, "WARN", "PROCESS_NO_OWNER",
+                        "流程阶段「" + type.getDisplayName() + "」没有责任人",
                         "TYPE", type.getId()));
             }
         }
@@ -301,8 +328,11 @@ public class OntologyGovernanceService {
                 entity.getCreatedAt());
     }
 
-    private TypeDefinition readDefinition(String json) {
-        if (json == null || json.isBlank()) {
+    private boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    private TypeDefinition readDefinition(String json) {        if (json == null || json.isBlank()) {
             return TypeDefinition.empty();
         }
         try {

@@ -13,6 +13,9 @@ public interface OntologyInstanceRepository extends JpaRepository<OntologyInstan
 
     List<OntologyInstanceEntity> findByTenantIdAndSpaceIdOrderByUpdatedAtDesc(String tenantId, String spaceId);
 
+    List<OntologyInstanceEntity> findByTenantIdAndSpaceIdOrderByUpdatedAtDesc(String tenantId, String spaceId,
+                                                                             Pageable pageable);
+
     Optional<OntologyInstanceEntity> findByIdAndTenantId(String id, String tenantId);
 
     Optional<OntologyInstanceEntity> findByTenantIdAndSpaceIdAndTypeIdAndBusinessKey(

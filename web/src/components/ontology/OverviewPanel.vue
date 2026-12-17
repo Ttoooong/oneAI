@@ -31,6 +31,9 @@
           <div class="row"><span>类型组</span><strong>{{ overview?.groups ?? 0 }}</strong></div>
           <div class="row"><span>动作类型</span><strong>{{ overview?.actionTypes ?? 0 }}</strong></div>
           <div class="row"><span>函数</span><strong>{{ overview?.functions ?? 0 }}</strong></div>
+          <div class="row"><span>业务规则</span><strong>{{ overview?.ruleTypes ?? 0 }}</strong></div>
+          <div class="row"><span>组织职责</span><strong>{{ overview?.responsibilities ?? 0 }}</strong></div>
+          <div class="row"><span>流程阶段</span><strong>{{ overview?.processes ?? 0 }}</strong></div>
           <div class="row"><span>声明式映射</span><strong>{{ overview?.mappings ?? 0 }}</strong></div>
         </div>
       </section>

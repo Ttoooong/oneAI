@@ -34,7 +34,14 @@ public class OntologyTypeService {
     public static final String KIND_RELATION = "RELATION";
     public static final String KIND_ACTION = "ACTION";
     public static final String KIND_FUNCTION = "FUNCTION";
-    private static final Set<String> KINDS = Set.of(KIND_OBJECT, KIND_RELATION, KIND_ACTION, KIND_FUNCTION);
+    /** 业务规则：本体上的约束与推理规则。 */
+    public static final String KIND_RULE = "RULE";
+    /** 组织职责：组织单元、角色与职责。 */
+    public static final String KIND_RESPONSIBILITY = "RESPONSIBILITY";
+    /** 流程逻辑：阶段、顺序与责任人。 */
+    public static final String KIND_PROCESS = "PROCESS";
+    private static final Set<String> KINDS = Set.of(KIND_OBJECT, KIND_RELATION, KIND_ACTION,
+            KIND_FUNCTION, KIND_RULE, KIND_RESPONSIBILITY, KIND_PROCESS);
 
     private final OntologyTypeRepository typeRepository;
     private final OntologyGroupRepository groupRepository;
@@ -42,6 +49,7 @@ public class OntologyTypeService {
     private final OntologyEdgeRepository edgeRepository;
     private final OntologyHistoryService historyService;
     private final GraphIndexer graphIndexer;
+    private final OntologyVectorService vectorService;
     private final ObjectMapper objectMapper;
 
     public OntologyTypeService(OntologyTypeRepository typeRepository,
@@ -50,6 +58,7 @@ public class OntologyTypeService {
                                OntologyEdgeRepository edgeRepository,
                                OntologyHistoryService historyService,
                                GraphIndexer graphIndexer,
+                               OntologyVectorService vectorService,
                                ObjectMapper objectMapper) {
         this.typeRepository = typeRepository;
         this.groupRepository = groupRepository;
@@ -57,6 +66,7 @@ public class OntologyTypeService {
         this.edgeRepository = edgeRepository;
         this.historyService = historyService;
         this.graphIndexer = graphIndexer;
+        this.vectorService = vectorService;
         this.objectMapper = objectMapper;
     }
 
@@ -100,7 +110,10 @@ public class OntologyTypeService {
                 request.properties(),
                 request.relationSpec(),
                 request.actionSpec(),
-                request.functionSpec())));
+                request.functionSpec(),
+                request.ruleSpec(),
+                request.responsibilitySpec(),
+                request.processSpec())));
         entity.setStatus("ACTIVE");
         entity.setInstanceCount(0);
         entity.setCreatedAt(Instant.now());
@@ -146,7 +159,10 @@ public class OntologyTypeService {
                 request.properties() != null ? request.properties() : current.propertiesOrEmpty(),
                 request.relationSpec() != null ? request.relationSpec() : current.relationSpec(),
                 request.actionSpec() != null ? request.actionSpec() : current.actionSpec(),
-                request.functionSpec() != null ? request.functionSpec() : current.functionSpec());
+                request.functionSpec() != null ? request.functionSpec() : current.functionSpec(),
+                request.ruleSpec() != null ? request.ruleSpec() : current.ruleSpec(),
+                request.responsibilitySpec() != null ? request.responsibilitySpec() : current.responsibilitySpec(),
+                request.processSpec() != null ? request.processSpec() : current.processSpec());
         if (KIND_RELATION.equals(entity.getKind()) && merged.relationSpec() != null) {
             validateRelationEndpoints(tenantId, spaceId, merged.relationSpec());
         }
@@ -188,6 +204,7 @@ public class OntologyTypeService {
         }
 
         typeRepository.delete(entity);
+        vectorService.invalidate(tenantId, spaceId);
         historyService.record(tenantId, spaceId, "TYPE", typeId, entity.getDisplayName(), "DELETE",
                 before, null, operatorId);
     }
@@ -286,6 +303,9 @@ public class OntologyTypeService {
                 definition.relationSpec(),
                 definition.actionSpec(),
                 definition.functionSpec(),
+                definition.ruleSpec(),
+                definition.responsibilitySpec(),
+                definition.processSpec(),
                 entity.getCreatedAt(),
                 entity.getUpdatedAt());
     }

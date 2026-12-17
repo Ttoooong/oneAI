@@ -49,6 +49,17 @@ import javax.script.ScriptEngine;
 import com.oneai.ai.agent.AgentResult;
 import com.oneai.ai.agent.ReActEngine;
 import com.oneai.ai.agent.ToolSpec;
+import com.oneai.contract.graph.GraphDtos.CreateEdgeRequest;
+import com.oneai.contract.graph.GraphDtos.CreateInstanceRequest;
+import com.oneai.contract.graph.GraphDtos.CypherResponse;
+import com.oneai.contract.graph.GraphDtos.EntityVectorResponse;
+import com.oneai.contract.graph.GraphDtos.InstanceDto;
+import com.oneai.dal.entity.OntologyTypeEntity;
+import com.oneai.graph.OntologyGraphService;
+import com.oneai.graph.OntologyInstanceService;
+import com.oneai.graph.OntologyTypeService;
+import com.oneai.graph.OntologyVectorService;
+import com.oneai.graph.cypher.Text2CypherService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -88,6 +99,11 @@ public class WorkflowEngine {
     private final ToolRegistry toolRegistry;
     private final ObjectProvider<ReActEngine> reActEngineProvider;
     private final AgentRunService agentRunService;
+    private final OntologyGraphService graphService;
+    private final OntologyInstanceService graphInstanceService;
+    private final OntologyTypeService graphTypeService;
+    private final OntologyVectorService graphVectorService;
+    private final Text2CypherService text2CypherService;
 
     public WorkflowEngine(AppService appService, RetrievalService retrievalService, ChatModel chatModel,
                           McpService mcpService, PluginService pluginService,
@@ -95,7 +111,12 @@ public class WorkflowEngine {
                           FileRepository fileRepository, ObjectStorage objectStorage,
                           ObjectMapper objectMapper, ToolRegistry toolRegistry,
                           ObjectProvider<ReActEngine> reActEngineProvider,
-                          AgentRunService agentRunService) {
+                          AgentRunService agentRunService,
+                          OntologyGraphService graphService,
+                          OntologyInstanceService graphInstanceService,
+                          OntologyTypeService graphTypeService,
+                          OntologyVectorService graphVectorService,
+                          Text2CypherService text2CypherService) {
         this.appService = appService;
         this.retrievalService = retrievalService;
         this.chatModel = chatModel;
@@ -108,6 +129,11 @@ public class WorkflowEngine {
         this.toolRegistry = toolRegistry;
         this.reActEngineProvider = reActEngineProvider;
         this.agentRunService = agentRunService;
+        this.graphService = graphService;
+        this.graphInstanceService = graphInstanceService;
+        this.graphTypeService = graphTypeService;
+        this.graphVectorService = graphVectorService;
+        this.text2CypherService = text2CypherService;
         this.httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
         AtomicInteger counter = new AtomicInteger();
         this.codeExecutor = Executors.newCachedThreadPool(runnable -> {
@@ -303,6 +329,8 @@ public class WorkflowEngine {
             case "USER_SELECT" -> runUserSelect(cfg, vars, input);
             case "LOOP" -> runLoop(cfg, vars, input);
             case "PARALLEL" -> runParallel(cfg, vars, input);
+            case "GRAPH_QUERY" -> runGraphQuery(cfg, vars, input, tenantId);
+            case "GRAPH_UPSERT" -> runGraphUpsert(cfg, vars, tenantId);
             default -> throw ApiException.validation("不支持的节点类型：" + node.type());
         };
     }
@@ -372,8 +400,193 @@ public class WorkflowEngine {
                 Map.of("count", String.valueOf(hits.size()), "citations", citations.toString()));
     }
 
-    private NodeResult runLlm(Map<String, Object> cfg, Map<String, String> vars, String input) {
-        String system = render(text(cfg, "systemPrompt", ""), vars);
+    /**
+     * 图谱查询节点：把本体检索接进工作流，三种模式覆盖"找相关资料 / 找出关系 / 直接问图"。
+     *
+     * <p>输出统一是可直接拼进提示词的文本，另外把结构化结果写进变量，
+     * 方便后续节点用 {@code {{graph-1.facts}}} 之类的引用。</p>
+     */
+    private NodeResult runGraphQuery(Map<String, Object> cfg, Map<String, String> vars, String input,
+                                     String tenantId) {
+        String spaceId = render(text(cfg, "spaceId", ""), vars).trim();
+        if (spaceId.isBlank()) {
+            throw ApiException.validation("图谱查询节点需要选择本体空间");
+        }
+        String mode = text(cfg, "mode", "search").trim().toLowerCase();
+        String query = render(text(cfg, "query", "{{input}}"), vars).trim();
+        if (query.isBlank()) {
+            query = input;
+        }
+        if (query.isBlank()) {
+            return NodeResult.withVars("（查询语句为空）", Map.of("count", "0"));
+        }
+        int topK = Math.max(1, Math.min(20, number(cfg.get("topK"), 5)));
+        int maxHops = Math.max(1, Math.min(5, number(cfg.get("maxHops"), 2)));
+        int nodeLimit = Math.max(10, Math.min(200, number(cfg.get("nodeLimit"), 80)));
+
+        return switch (mode) {
+            case "expand" -> {
+                var context = graphService.buildContext(tenantId, spaceId, query, maxHops, nodeLimit, "WORKFLOW");
+                if (!context.hit()) {
+                    yield NodeResult.withVars("（本体未命中相关实体）",
+                            Map.of("count", "0", "facts", "[]", "nodes", "0"));
+                }
+                yield NodeResult.withVars(context.text(), Map.of(
+                        "count", String.valueOf(context.facts().size()),
+                        "facts", writeJsonQuietly(context.facts()),
+                        "nodes", String.valueOf(context.slice().nodes().size()),
+                        "seeds", writeJsonQuietly(context.seedTitles())));
+            }
+            case "cypher" -> {
+                CypherResponse response = text2CypherService.ask(tenantId, spaceId, query, null, topK * 4);
+                StringBuilder builder = new StringBuilder();
+                builder.append("Cypher：").append(response.cypher()).append("\n");
+                if (response.rows().isEmpty()) {
+                    builder.append("（未查询到结果）");
+                } else {
+                    for (Map<String, Object> row : response.rows()) {
+                        List<String> parts = new ArrayList<>();
+                        row.forEach((key, value) -> parts.add(key + "=" + value));
+                        builder.append("- ").append(String.join("，", parts)).append('\n');
+                    }
+                }
+                yield NodeResult.withVars(builder.toString().strip(), Map.of(
+                        "count", String.valueOf(response.count()),
+                        "cypher", response.cypher(),
+                        "rows", writeJsonQuietly(response.rows())));
+            }
+            default -> {
+                EntityVectorResponse response = graphVectorService.search(tenantId, spaceId, query, null, topK);
+                if (response.hits().isEmpty()) {
+                    yield NodeResult.withVars("（本体未检索到相关实体）",
+                            Map.of("count", "0", "hits", "[]"));
+                }
+                StringBuilder builder = new StringBuilder();
+                for (var hit : response.hits()) {
+                    builder.append("- ").append(hit.title())
+                            .append("（").append(hit.typeDisplayName()).append("）")
+                            .append(" 相似度 ").append(hit.score()).append('\n');
+                }
+                yield NodeResult.withVars(builder.toString().strip(), Map.of(
+                        "count", String.valueOf(response.total()),
+                        "indexed", String.valueOf(response.indexed()),
+                        "hits", writeJsonQuietly(response.hits())));
+            }
+        };
+    }
+
+    /**
+     * 图谱写入节点：把上游抽取结果落成实例，可选连带建一条关系。
+     *
+     * <p>重复写入按业务主键幂等：已存在就复用，不报错，便于工作流反复运行。</p>
+     */
+    private NodeResult runGraphUpsert(Map<String, Object> cfg, Map<String, String> vars, String tenantId) {
+        String spaceId = render(text(cfg, "spaceId", ""), vars).trim();
+        String typeApiName = render(text(cfg, "typeApiName", ""), vars).trim();
+        if (spaceId.isBlank() || typeApiName.isBlank()) {
+            throw ApiException.validation("图谱写入节点需要选择本体空间与对象类型");
+        }
+        OntologyTypeEntity type = graphTypeService.findByApiName(tenantId, spaceId, typeApiName)
+                .orElseThrow(() -> ApiException.validation("对象类型不存在：" + typeApiName));
+
+        String businessKey = render(text(cfg, "businessKey", ""), vars).trim();
+        String title = render(text(cfg, "title", ""), vars).trim();
+        if (businessKey.isBlank()) {
+            businessKey = title;
+        }
+        if (businessKey.isBlank()) {
+            throw ApiException.validation("图谱写入节点需要业务主键或标题");
+        }
+        if (title.isBlank()) {
+            title = businessKey;
+        }
+        Map<String, Object> properties = parseArguments(render(text(cfg, "properties", "{}"), vars));
+
+        InstanceDto instance = null;
+        boolean created = false;
+        for (InstanceDto candidate : graphInstanceService.listInstances(tenantId, spaceId, type.getId())) {
+            if (businessKey.equals(candidate.businessKey())) {
+                instance = candidate;
+                break;
+            }
+        }
+        if (instance == null) {
+            instance = graphInstanceService.createInstance(tenantId, spaceId,
+                    new CreateInstanceRequest(type.getId(), businessKey, title, properties), null);
+            created = true;
+        }
+
+        StringBuilder output = new StringBuilder();
+        output.append(created ? "新建实体：" : "复用实体：")
+                .append(instance.title()).append("（").append(type.getDisplayName()).append("）");
+        Map<String, String> resultVars = new LinkedHashMap<>();
+        resultVars.put("instanceId", instance.id());
+        resultVars.put("created", String.valueOf(created));
+
+        String relationApiName = render(text(cfg, "relationApiName", ""), vars).trim();
+        String targetTypeApiName = render(text(cfg, "targetTypeApiName", ""), vars).trim();
+        String targetBusinessKey = render(text(cfg, "targetBusinessKey", ""), vars).trim();
+        if (!relationApiName.isBlank() && !targetTypeApiName.isBlank() && !targetBusinessKey.isBlank()) {
+            OntologyTypeEntity relation = graphTypeService.findByApiName(tenantId, spaceId, relationApiName)
+                    .orElse(null);
+            OntologyTypeEntity targetType = graphTypeService.findByApiName(tenantId, spaceId, targetTypeApiName)
+                    .orElse(null);
+            InstanceDto target = null;
+            if (targetType != null) {
+                for (InstanceDto candidate : graphInstanceService.listInstances(tenantId, spaceId,
+                        targetType.getId())) {
+                    if (targetBusinessKey.equals(candidate.businessKey())) {
+                        target = candidate;
+                        break;
+                    }
+                }
+            }
+            if (relation != null && target != null) {
+                final String sourceId = instance.id();
+                final String targetId = target.id();
+                final String relationTypeId = relation.getId();
+                boolean duplicated = graphInstanceService.listEdges(tenantId, spaceId, sourceId)
+                        .stream()
+                        .anyMatch(edge -> relationTypeId.equals(edge.relationTypeId())
+                                && sourceId.equals(edge.fromId())
+                                && targetId.equals(edge.toId()));
+                if (duplicated) {
+                    output.append("\n关系已存在：").append(instance.title())
+                            .append(" —").append(relation.getDisplayName()).append("→ ")
+                            .append(target.title());
+                    resultVars.put("relation", relation.getApiName());
+                    resultVars.put("targetId", target.id());
+                    return NodeResult.withVars(output.toString(), resultVars);
+                }
+                try {
+                    graphInstanceService.createEdge(tenantId, spaceId,
+                            new CreateEdgeRequest(relation.getId(), instance.id(), target.id(), Map.of()), null);
+                    output.append("\n新建关系：").append(instance.title())
+                            .append(" —").append(relation.getDisplayName()).append("→ ")
+                            .append(target.title());
+                    resultVars.put("relation", relation.getApiName());
+                    resultVars.put("targetId", target.id());
+                } catch (ApiException e) {
+                    output.append("\n关系已存在或不符合约束，已跳过：").append(e.getMessage());
+                }
+            } else {
+                output.append("\n未找到关系类型或目标实例，跳过建关系");
+            }
+        }
+
+        NodeResult nodeResult = NodeResult.withVars(output.toString(), resultVars);
+        return nodeResult;
+    }
+
+    private String writeJsonQuietly(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (Exception e) {
+            return "[]";
+        }
+    }
+
+    private NodeResult runLlm(Map<String, Object> cfg, Map<String, String> vars, String input) {        String system = render(text(cfg, "systemPrompt", ""), vars);
         String prompt = render(text(cfg, "prompt", "{{input}}"), vars);
         if (prompt.isBlank()) {
             prompt = input;

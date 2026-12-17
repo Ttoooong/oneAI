@@ -32,6 +32,11 @@
       <groupId>com.oneai</groupId>
       <artifactId>oneai-kb</artifactId>
     </dependency>
+    <!-- 图谱节点：GRAPH_QUERY / GRAPH_UPSERT 复用本体检索与实例写入 -->
+    <dependency>
+      <groupId>com.oneai</groupId>
+      <artifactId>oneai-graph</artifactId>
+    </dependency>
     <!-- 代码运行节点使用的 JS 沙箱（ES5），运行时禁止访问任意 Java 类 -->
     <dependency>
       <groupId>org.openjdk.nashorn</groupId>

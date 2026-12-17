@@ -71,11 +71,32 @@
           kind="FUNCTION"
           @changed="reload"
         />
+        <TypePanel
+          v-else-if="section === 'rule'"
+          :space-id="currentSpaceId"
+          kind="RULE"
+          @changed="reload"
+        />
+        <TypePanel
+          v-else-if="section === 'responsibility'"
+          :space-id="currentSpaceId"
+          kind="RESPONSIBILITY"
+          @changed="reload"
+        />
+        <TypePanel
+          v-else-if="section === 'process'"
+          :space-id="currentSpaceId"
+          kind="PROCESS"
+          @changed="reload"
+        />
         <GroupPanel v-else-if="section === 'group'" :space-id="currentSpaceId" @changed="reload" />
         <MappingPanel v-else-if="section === 'mapping'" :space-id="currentSpaceId" />
+        <GraphQueryPanel v-else-if="section === 'graphquery'" :space-id="currentSpaceId" />
         <InstancePanel v-else-if="section === 'instances'" :space-id="currentSpaceId" />
         <KnowledgePanel v-else-if="section === 'knowledge'" mode="list" />
         <KnowledgePanel v-else-if="section === 'kbsearch'" mode="search" />
+        <RulePanel v-else-if="section === 'reasoning'" :space-id="currentSpaceId" />
+        <TracePanel v-else-if="section === 'trace'" :space-id="currentSpaceId" />
         <GovernancePanel
           v-else-if="section === 'gap'"
           :space-id="currentSpaceId"
@@ -97,6 +118,7 @@
         <HistoryPanel v-else-if="section === 'history'" :space-id="currentSpaceId" />
         <PackagePanel v-else-if="section === 'package'" :space-id="currentSpaceId" mode="package" />
         <PackagePanel v-else-if="section === 'review'" :space-id="currentSpaceId" mode="review" />
+        <TransferPanel v-else-if="section === 'transfer'" :space-id="currentSpaceId" @changed="reload" />
         <OpenPanel v-else-if="section === 'open'" :space-id="currentSpaceId" />
       </section>
     </div>
@@ -139,6 +161,10 @@ import GovernancePanel from '@/components/ontology/GovernancePanel.vue'
 import HistoryPanel from '@/components/ontology/HistoryPanel.vue'
 import PackagePanel from '@/components/ontology/PackagePanel.vue'
 import OpenPanel from '@/components/ontology/OpenPanel.vue'
+import GraphQueryPanel from '@/components/ontology/GraphQueryPanel.vue'
+import TracePanel from '@/components/ontology/TracePanel.vue'
+import RulePanel from '@/components/ontology/RulePanel.vue'
+import TransferPanel from '@/components/ontology/TransferPanel.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -162,6 +188,9 @@ const navGroups = computed(() => [
       { id: 'object', label: '对象类型', badge: space.value?.objectTypeCount },
       { id: 'relation', label: '关系类型', badge: space.value?.relationTypeCount },
       { id: 'action', label: '动作类型' },
+      { id: 'rule', label: '业务规则' },
+      { id: 'responsibility', label: '组织职责' },
+      { id: 'process', label: '流程逻辑' },
       { id: 'group', label: '类型组' },
       { id: 'function', label: '函数' }
     ]
@@ -171,12 +200,15 @@ const navGroups = computed(() => [
     items: [
       { id: 'mapping', label: '声明式映射' },
       { id: 'knowledge', label: '知识库' },
-      { id: 'kbsearch', label: '知识库检索' }
+      { id: 'kbsearch', label: '知识库检索' },
+      { id: 'graphquery', label: '图谱查询' }
     ]
   },
   {
     title: '质量治理',
     items: [
+      { id: 'reasoning', label: '规则推理' },
+      { id: 'trace', label: '推理追溯' },
       { id: 'gap', label: '本体缺口' },
       { id: 'health', label: '健康问题' },
       { id: 'cleanup', label: '清理' },
@@ -188,6 +220,7 @@ const navGroups = computed(() => [
     items: [
       { id: 'package', label: '定义包' },
       { id: 'review', label: '评审与运行' },
+      { id: 'transfer', label: '导入导出' },
       { id: 'open', label: '开放' }
     ]
   },

@@ -85,6 +85,45 @@ public final class GraphDtos {
             String body) {
     }
 
+    /**
+     * 业务规则规格：条件成立时给出结论或约束。
+     *
+     * <p>条件是受限表达式（形如 {@code price > 0 AND stock >= 0}），由规则引擎求值，
+     * 不执行任意脚本，避免本体定义变成代码执行入口。</p>
+     */
+    public record RuleSpec(
+            /** 作用的业务对象类型 apiName，空表示对所有对象类型生效。 */
+            String appliesToTypeApiName,
+            /** 条件表达式，字段名取实例属性 apiName，支持 AND / OR 与比较运算符。 */
+            String condition,
+            /** 条件成立后的结论，也是命中的提示文案。 */
+            String consequence,
+            /** ERROR / WARN / INFO。 */
+            String severity,
+            Boolean enabled,
+            /** true 表示用作前置校验：条件不成立时阻止写入；false 表示用于推理：成立时产出结论。 */
+            Boolean asConstraint) {
+    }
+
+    /** 组织职责规格：组织单元、角色与职责的归属关系。 */
+    public record ResponsibilitySpec(
+            String orgUnit,
+            String role,
+            String duty,
+            /** 上级职责/组织单元的 apiName，用于构造汇报或分解链条。 */
+            String parentApiName) {
+    }
+
+    /** 流程逻辑规格：阶段、顺序、责任人与上下游。 */
+    public record ProcessSpec(
+            String stage,
+            Integer order,
+            String owner,
+            String inputs,
+            String outputs,
+            String nextApiName) {
+    }
+
     // ---------- 类型 ----------
 
     public record TypeDto(
@@ -101,6 +140,9 @@ public final class GraphDtos {
             RelationSpec relationSpec,
             ActionSpec actionSpec,
             FunctionSpec functionSpec,
+            RuleSpec ruleSpec,
+            ResponsibilitySpec responsibilitySpec,
+            ProcessSpec processSpec,
             Instant createdAt,
             Instant updatedAt) {
     }
@@ -114,7 +156,10 @@ public final class GraphDtos {
             List<PropertyDef> properties,
             RelationSpec relationSpec,
             ActionSpec actionSpec,
-            FunctionSpec functionSpec) {
+            FunctionSpec functionSpec,
+            RuleSpec ruleSpec,
+            ResponsibilitySpec responsibilitySpec,
+            ProcessSpec processSpec) {
     }
 
     public record UpdateTypeRequest(
@@ -125,7 +170,10 @@ public final class GraphDtos {
             List<PropertyDef> properties,
             RelationSpec relationSpec,
             ActionSpec actionSpec,
-            FunctionSpec functionSpec) {
+            FunctionSpec functionSpec,
+            RuleSpec ruleSpec,
+            ResponsibilitySpec responsibilitySpec,
+            ProcessSpec processSpec) {
     }
 
     // ---------- 类型组 ----------
@@ -344,6 +392,12 @@ public final class GraphDtos {
             long relationTypes,
             long actionTypes,
             long functions,
+            /** 业务规则数量。 */
+            long ruleTypes,
+            /** 组织职责条目数量。 */
+            long responsibilities,
+            /** 流程阶段数量。 */
+            long processes,
             long groups,
             long instances,
             long edges,
@@ -358,5 +412,125 @@ public final class GraphDtos {
     }
 
     public record RelationStat(String apiName, String displayName, long edgeCount) {
+    }
+
+    // ---------- 实体级语义检索 ----------
+
+    public record EntityVectorHit(
+            String instanceId,
+            String typeId,
+            String typeApiName,
+            String typeDisplayName,
+            String title,
+            String businessKey,
+            double score) {
+    }
+
+    public record EntityVectorResponse(
+            String query,
+            int total,
+            List<EntityVectorHit> hits,
+            /** 索引规模，便于前端提示"已向量化 N 个实例"。 */
+            int indexed) {
+    }
+
+    // ---------- Text2Cypher ----------
+
+    /** 自然语言问图：question 为空时直接执行 cypher。 */
+    public record CypherRequest(
+            String question,
+            String cypher,
+            Integer limit) {
+    }
+
+    public record CypherResponse(
+            String engine,
+            String cypher,
+            List<Map<String, Object>> rows,
+            int count,
+            long elapsedMs,
+            List<String> warnings) {
+    }
+
+    // ---------- 推理路径追溯 ----------
+
+    public record TraceDto(
+            String id,
+            String spaceId,
+            String query,
+            List<String> seedTitles,
+            int nodeCount,
+            int edgeCount,
+            int factCount,
+            String origin,
+            long elapsedMs,
+            Instant createdAt) {
+    }
+
+    public record TraceDetailDto(
+            TraceDto summary,
+            GraphSlice slice,
+            List<String> facts,
+            String text) {
+    }
+
+    // ---------- 规则推理 ----------
+
+    public record RuleEvaluateRequest(
+            @NotBlank String instanceId) {
+    }
+
+    public record RuleViolation(
+            String ruleId,
+            String ruleName,
+            String severity,
+            String message,
+            String consequence) {
+    }
+
+    public record RuleInference(
+            String ruleId,
+            String ruleName,
+            String conclusion,
+            String path) {
+    }
+
+    public record RuleEvaluationResponse(
+            String instanceId,
+            String instanceTitle,
+            boolean passed,
+            List<RuleViolation> violations,
+            List<RuleInference> inferences,
+            List<String> path) {
+    }
+
+    // ---------- 导入导出 ----------
+
+    public record ExportBundle(
+            String format,
+            String spaceKey,
+            String spaceName,
+            Instant exportedAt,
+            int groupCount,
+            int typeCount,
+            int instanceCount,
+            int edgeCount,
+            Map<String, Object> payload) {
+    }
+
+    public record ImportRequest(
+            /** 由导出接口产出的 payload 部分，兼容直接传整个导出结果。 */
+            Map<String, Object> bundle,
+            /** true 表示同名类型覆盖更新，否则跳过。 */
+            Boolean overwrite) {
+    }
+
+    public record ImportResult(
+            int groups,
+            int types,
+            int instances,
+            int edges,
+            int skipped,
+            List<String> warnings) {
     }
 }

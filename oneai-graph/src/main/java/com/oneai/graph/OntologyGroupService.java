@@ -83,7 +83,7 @@ public class OntologyGroupService {
         OntologyGroupEntity entity = require(tenantId, groupId);
         List<OntologyTypeEntity> bound = typeRepository
                 .findByTenantIdAndSpaceIdAndKindInOrderByKindAscDisplayNameAsc(tenantId, spaceId,
-                        List.of("OBJECT", "RELATION", "ACTION", "FUNCTION"))
+                        List.of("OBJECT", "RELATION", "ACTION", "FUNCTION", "RULE", "RESPONSIBILITY", "PROCESS"))
                 .stream()
                 .filter(t -> groupId.equals(t.getGroupId()))
                 .toList();

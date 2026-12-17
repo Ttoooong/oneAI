@@ -43,6 +43,8 @@ public class OntologyInstanceService {
     private final OntologyGroupRepository groupRepository;
     private final OntologyHistoryService historyService;
     private final GraphIndexer graphIndexer;
+    private final OntologyVectorService vectorService;
+    private final OntologyRuleService ruleService;
     private final ObjectMapper objectMapper;
 
     public OntologyInstanceService(OntologyInstanceRepository instanceRepository,
@@ -51,6 +53,8 @@ public class OntologyInstanceService {
                                    OntologyGroupRepository groupRepository,
                                    OntologyHistoryService historyService,
                                    GraphIndexer graphIndexer,
+                                   OntologyVectorService vectorService,
+                                   OntologyRuleService ruleService,
                                    ObjectMapper objectMapper) {
         this.instanceRepository = instanceRepository;
         this.edgeRepository = edgeRepository;
@@ -58,6 +62,8 @@ public class OntologyInstanceService {
         this.groupRepository = groupRepository;
         this.historyService = historyService;
         this.graphIndexer = graphIndexer;
+        this.vectorService = vectorService;
+        this.ruleService = ruleService;
         this.objectMapper = objectMapper;
     }
 
@@ -91,6 +97,7 @@ public class OntologyInstanceService {
 
         Map<String, Object> properties = request.properties() == null ? Map.of() : request.properties();
         validateProperties(type, properties);
+        ruleService.enforceConstraints(tenantId, spaceId, request.typeId(), properties, request.title());
 
         OntologyInstanceEntity entity = new OntologyInstanceEntity();
         entity.setId(UUID.randomUUID().toString());
@@ -108,6 +115,7 @@ public class OntologyInstanceService {
 
         graphIndexer.upsertInstance(entity);
         refreshTypeCount(tenantId, spaceId, request.typeId());
+        vectorService.invalidate(tenantId, spaceId);
 
         InstanceDto dto = toDto(entity, typeIndex(tenantId, spaceId));
         historyService.record(tenantId, spaceId, "INSTANCE", entity.getId(), entity.getTitle(), "CREATE",
@@ -128,6 +136,8 @@ public class OntologyInstanceService {
             OntologyTypeEntity type = typeRepository.findByIdAndTenantId(entity.getTypeId(), tenantId)
                     .orElseThrow(() -> ApiException.notFound("对象类型不存在"));
             validateProperties(type, request.properties());
+            ruleService.enforceConstraints(tenantId, spaceId, entity.getTypeId(), request.properties(),
+                    request.title() == null ? entity.getTitle() : request.title());
             entity.setPropertiesJson(writeJson(request.properties()));
         }
         entity.setSearchText(buildSearchText(entity.getTitle(), entity.getBusinessKey(),
@@ -135,6 +145,7 @@ public class OntologyInstanceService {
         entity.setUpdatedAt(Instant.now());
         instanceRepository.save(entity);
         graphIndexer.upsertInstance(entity);
+        vectorService.invalidate(tenantId, spaceId);
 
         InstanceDto after = toDto(entity, typeIndex(tenantId, spaceId));
         historyService.record(tenantId, spaceId, "INSTANCE", entity.getId(), entity.getTitle(), "UPDATE",
@@ -152,6 +163,7 @@ public class OntologyInstanceService {
         instanceRepository.delete(entity);
         graphIndexer.deleteInstance(tenantId, spaceId, instanceId);
         refreshTypeCount(tenantId, spaceId, entity.getTypeId());
+        vectorService.invalidate(tenantId, spaceId);
 
         historyService.record(tenantId, spaceId, "INSTANCE", instanceId, entity.getTitle(), "DELETE",
                 before, null, operatorId);

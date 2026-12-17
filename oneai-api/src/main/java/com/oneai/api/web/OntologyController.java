@@ -27,6 +27,16 @@ import com.oneai.contract.graph.GraphDtos.TypeDto;
 import com.oneai.contract.graph.GraphDtos.UpdateInstanceRequest;
 import com.oneai.contract.graph.GraphDtos.UpdateSpaceRequest;
 import com.oneai.contract.graph.GraphDtos.UpdateTypeRequest;
+import com.oneai.contract.graph.GraphDtos.CypherRequest;
+import com.oneai.contract.graph.GraphDtos.CypherResponse;
+import com.oneai.contract.graph.GraphDtos.EntityVectorResponse;
+import com.oneai.contract.graph.GraphDtos.ExportBundle;
+import com.oneai.contract.graph.GraphDtos.ImportRequest;
+import com.oneai.contract.graph.GraphDtos.ImportResult;
+import com.oneai.contract.graph.GraphDtos.RuleEvaluateRequest;
+import com.oneai.contract.graph.GraphDtos.RuleEvaluationResponse;
+import com.oneai.contract.graph.GraphDtos.TraceDetailDto;
+import com.oneai.contract.graph.GraphDtos.TraceDto;
 import com.oneai.dal.entity.OntologySpaceEntity;
 import com.oneai.graph.OntologyGovernanceService;
 import com.oneai.graph.OntologyGraphService;
@@ -35,8 +45,13 @@ import com.oneai.graph.OntologyHistoryService;
 import com.oneai.graph.OntologyInstanceService;
 import com.oneai.graph.OntologyMappingService;
 import com.oneai.graph.OntologyPackageService;
+import com.oneai.graph.OntologyRuleService;
 import com.oneai.graph.OntologySpaceService;
+import com.oneai.graph.OntologyTraceService;
+import com.oneai.graph.OntologyTransferService;
 import com.oneai.graph.OntologyTypeService;
+import com.oneai.graph.OntologyVectorService;
+import com.oneai.graph.cypher.Text2CypherService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.LinkedHashMap;
@@ -68,6 +83,11 @@ public class OntologyController {
     private final OntologyGovernanceService governanceService;
     private final OntologyPackageService packageService;
     private final OntologyHistoryService historyService;
+    private final OntologyVectorService vectorService;
+    private final Text2CypherService text2CypherService;
+    private final OntologyTraceService traceService;
+    private final OntologyRuleService ruleService;
+    private final OntologyTransferService transferService;
 
     public OntologyController(OntologySpaceService spaceService,
                               OntologyTypeService typeService,
@@ -77,7 +97,12 @@ public class OntologyController {
                               OntologyMappingService mappingService,
                               OntologyGovernanceService governanceService,
                               OntologyPackageService packageService,
-                              OntologyHistoryService historyService) {
+                              OntologyHistoryService historyService,
+                              OntologyVectorService vectorService,
+                              Text2CypherService text2CypherService,
+                              OntologyTraceService traceService,
+                              OntologyRuleService ruleService,
+                              OntologyTransferService transferService) {
         this.spaceService = spaceService;
         this.typeService = typeService;
         this.groupService = groupService;
@@ -87,6 +112,11 @@ public class OntologyController {
         this.governanceService = governanceService;
         this.packageService = packageService;
         this.historyService = historyService;
+        this.vectorService = vectorService;
+        this.text2CypherService = text2CypherService;
+        this.traceService = traceService;
+        this.ruleService = ruleService;
+        this.transferService = transferService;
     }
 
     // ---------- 空间 ----------
@@ -416,5 +446,98 @@ public class OntologyController {
                                          HttpServletRequest servletRequest) {
         packageService.delete(AuthContext.tenantId(), packageId);
         return ApiResult.ok(RequestIds.of(servletRequest), null);
+    }
+
+    // ---------- 实体级语义检索 ----------
+
+    @GetMapping("/spaces/{spaceId}/vector-search")
+    public ApiResult<EntityVectorResponse> vectorSearch(@PathVariable String spaceId,
+                                                        @RequestParam(name = "q", required = false) String query,
+                                                        @RequestParam(required = false) String typeId,
+                                                        @RequestParam(required = false, defaultValue = "10") int topK,
+                                                        HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                vectorService.search(AuthContext.tenantId(), spaceId, query, typeId, topK));
+    }
+
+    // ---------- Text2Cypher ----------
+
+    @PostMapping("/spaces/{spaceId}/cypher")
+    public ApiResult<CypherResponse> cypher(@PathVariable String spaceId,
+                                            @RequestBody CypherRequest request,
+                                            HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                text2CypherService.ask(AuthContext.tenantId(), spaceId,
+                        request == null ? null : request.question(),
+                        request == null ? null : request.cypher(),
+                        request == null ? null : request.limit()));
+    }
+
+    @GetMapping("/spaces/{spaceId}/cypher/schema")
+    public ApiResult<Map<String, Object>> cypherSchema(@PathVariable String spaceId,
+                                                       HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                text2CypherService.describeSchema(AuthContext.tenantId(), spaceId));
+    }
+
+    // ---------- 推理路径追溯 ----------
+
+    @GetMapping("/spaces/{spaceId}/traces")
+    public ApiResult<List<TraceDto>> listTraces(@PathVariable String spaceId,
+                                                @RequestParam(required = false, defaultValue = "50") int limit,
+                                                HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                traceService.list(AuthContext.tenantId(), spaceId, limit));
+    }
+
+    @GetMapping("/traces/{traceId}")
+    public ApiResult<TraceDetailDto> getTrace(@PathVariable String traceId,
+                                              HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                traceService.detail(AuthContext.tenantId(), traceId));
+    }
+
+    @DeleteMapping("/spaces/{spaceId}/traces")
+    public ApiResult<Void> clearTraces(@PathVariable String spaceId, HttpServletRequest servletRequest) {
+        traceService.clear(AuthContext.tenantId(), spaceId);
+        return ApiResult.ok(RequestIds.of(servletRequest), null);
+    }
+
+    // ---------- 规则约束与推理 ----------
+
+    @PostMapping("/spaces/{spaceId}/rules/evaluate")
+    public ApiResult<RuleEvaluationResponse> evaluateRules(@PathVariable String spaceId,
+                                                           @Valid @RequestBody RuleEvaluateRequest request,
+                                                           HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                ruleService.evaluateInstance(AuthContext.tenantId(), spaceId, request.instanceId()));
+    }
+
+    @PostMapping("/types/{typeId}/actions/evaluate")
+    public ApiResult<RuleEvaluationResponse> evaluateAction(@PathVariable String typeId,
+                                                            @RequestBody(required = false) Map<String, Object> properties,
+                                                            HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                ruleService.evaluateAction(AuthContext.tenantId(), typeId,
+                        properties == null ? Map.of() : properties));
+    }
+
+    // ---------- 导入导出 ----------
+
+    @GetMapping("/spaces/{spaceId}/export")
+    public ApiResult<ExportBundle> exportSpace(@PathVariable String spaceId,
+                                               HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                transferService.export(AuthContext.tenantId(), spaceId));
+    }
+
+    @PostMapping("/spaces/{spaceId}/import")
+    public ApiResult<ImportResult> importSpace(@PathVariable String spaceId,
+                                               @RequestBody ImportRequest request,
+                                               HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                transferService.importBundle(AuthContext.tenantId(), spaceId,
+                        request == null ? null : request.bundle(),
+                        request != null && Boolean.TRUE.equals(request.overwrite())));
     }
 }

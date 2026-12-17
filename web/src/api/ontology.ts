@@ -50,9 +50,46 @@ export interface FunctionSpec {
   body?: string
 }
 
+/** 业务规则：条件成立给结论，或条件不成立阻止写入。 */
+export interface RuleSpec {
+  appliesToTypeApiName?: string
+  condition?: string
+  consequence?: string
+  severity?: string
+  enabled?: boolean
+  asConstraint?: boolean
+}
+
+/** 组织职责。 */
+export interface ResponsibilitySpec {
+  orgUnit?: string
+  role?: string
+  duty?: string
+  parentApiName?: string
+}
+
+/** 流程逻辑。 */
+export interface ProcessSpec {
+  stage?: string
+  order?: number
+  owner?: string
+  inputs?: string
+  outputs?: string
+  nextApiName?: string
+}
+
+export type OntologyTypeKind =
+  | 'OBJECT'
+  | 'RELATION'
+  | 'ACTION'
+  | 'FUNCTION'
+  | 'RULE'
+  | 'RESPONSIBILITY'
+  | 'PROCESS'
+
 export interface OntologyType {
   id: string
-  kind: 'OBJECT' | 'RELATION' | 'ACTION' | 'FUNCTION'
+  kind: OntologyTypeKind
   apiName: string
   displayName: string
   description?: string
@@ -64,6 +101,9 @@ export interface OntologyType {
   relationSpec?: RelationSpec
   actionSpec?: ActionSpec
   functionSpec?: FunctionSpec
+  ruleSpec?: RuleSpec
+  responsibilitySpec?: ResponsibilitySpec
+  processSpec?: ProcessSpec
   createdAt: string
   updatedAt: string
 }
@@ -204,6 +244,9 @@ export interface OntologyOverview {
   relationTypes: number
   actionTypes: number
   functions: number
+  ruleTypes: number
+  responsibilities: number
+  processes: number
   groups: number
   instances: number
   edges: number
@@ -212,6 +255,107 @@ export interface OntologyOverview {
   openGaps: number
   topTypes: { apiName: string; displayName: string; instanceCount: number }[]
   topRelations: { apiName: string; displayName: string; edgeCount: number }[]
+}
+
+// ---------- 实体级语义检索 ----------
+
+export interface EntityVectorHit {
+  instanceId: string
+  typeId: string
+  typeApiName: string
+  typeDisplayName: string
+  title: string
+  businessKey: string
+  score: number
+}
+
+export interface EntityVectorResponse {
+  query: string
+  total: number
+  hits: EntityVectorHit[]
+  indexed: number
+}
+
+// ---------- Text2Cypher ----------
+
+export interface CypherResponse {
+  engine: string
+  cypher: string
+  rows: Record<string, unknown>[]
+  count: number
+  elapsedMs: number
+  warnings: string[]
+}
+
+// ---------- 推理路径追溯 ----------
+
+export interface OntologyTrace {
+  id: string
+  spaceId: string
+  query: string
+  seedTitles: string[]
+  nodeCount: number
+  edgeCount: number
+  factCount: number
+  origin: string
+  elapsedMs: number
+  createdAt: string
+}
+
+export interface OntologyTraceDetail {
+  summary: OntologyTrace
+  slice: GraphSlice
+  facts: string[]
+  text: string
+}
+
+// ---------- 规则推理 ----------
+
+export interface RuleViolation {
+  ruleId: string
+  ruleName: string
+  severity: string
+  message: string
+  consequence: string
+}
+
+export interface RuleInference {
+  ruleId: string
+  ruleName: string
+  conclusion: string
+  path: string
+}
+
+export interface RuleEvaluationResponse {
+  instanceId: string
+  instanceTitle: string
+  passed: boolean
+  violations: RuleViolation[]
+  inferences: RuleInference[]
+  path: string[]
+}
+
+// ---------- 导入导出 ----------
+
+export interface ExportBundle {
+  format: string
+  spaceKey: string
+  spaceName: string
+  exportedAt: string
+  groupCount: number
+  typeCount: number
+  instanceCount: number
+  edgeCount: number
+  payload: Record<string, unknown>
+}
+
+export interface ImportResult {
+  groups: number
+  types: number
+  instances: number
+  edges: number
+  skipped: number
+  warnings: string[]
 }
 
 export const ontologyApi = {
@@ -290,5 +434,37 @@ export const ontologyApi = {
   createPackage: (spaceId: string, body: { name: string; version?: string }) =>
     post<OntologyPackage>(`/ontology/spaces/${spaceId}/packages`, body),
   publishPackage: (packageId: string) => post<OntologyPackage>(`/ontology/packages/${packageId}/publish`),
-  removePackage: (packageId: string) => del<void>(`/ontology/packages/${packageId}`)
+  removePackage: (packageId: string) => del<void>(`/ontology/packages/${packageId}`),
+
+  // ---------- 实体级语义检索 ----------
+  vectorSearch: (spaceId: string, q: string, typeId?: string, topK = 10) => {
+    const params = new URLSearchParams({ q, topK: String(topK) })
+    if (typeId) {
+      params.set('typeId', typeId)
+    }
+    return get<EntityVectorResponse>(`/ontology/spaces/${spaceId}/vector-search?${params.toString()}`)
+  },
+
+  // ---------- Text2Cypher ----------
+  cypher: (spaceId: string, body: { question?: string; cypher?: string; limit?: number }) =>
+    post<CypherResponse>(`/ontology/spaces/${spaceId}/cypher`, body),
+  cypherSchema: (spaceId: string) =>
+    get<{ engine: string; schema: string }>(`/ontology/spaces/${spaceId}/cypher/schema`),
+
+  // ---------- 推理路径追溯 ----------
+  traces: (spaceId: string, limit = 50) =>
+    get<OntologyTrace[]>(`/ontology/spaces/${spaceId}/traces?limit=${limit}`),
+  traceDetail: (traceId: string) => get<OntologyTraceDetail>(`/ontology/traces/${traceId}`),
+  clearTraces: (spaceId: string) => del<void>(`/ontology/spaces/${spaceId}/traces`),
+
+  // ---------- 规则推理 ----------
+  evaluateRules: (spaceId: string, instanceId: string) =>
+    post<RuleEvaluationResponse>(`/ontology/spaces/${spaceId}/rules/evaluate`, { instanceId }),
+  evaluateAction: (typeId: string, properties: Record<string, unknown>) =>
+    post<RuleEvaluationResponse>(`/ontology/types/${typeId}/actions/evaluate`, properties),
+
+  // ---------- 导入导出 ----------
+  exportSpace: (spaceId: string) => get<ExportBundle>(`/ontology/spaces/${spaceId}/export`),
+  importSpace: (spaceId: string, body: { bundle: Record<string, unknown>; overwrite?: boolean }) =>
+    post<ImportResult>(`/ontology/spaces/${spaceId}/import`, body)
 }

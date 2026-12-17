@@ -130,26 +130,22 @@ public class OntologyMappingService {
         mapping.setLastRunAt(Instant.now());
         mappingRepository.save(mapping);
 
-        String prompt = buildPrompt(text, types);
-        StringBuilder answer = new StringBuilder();
+        // 分阶段抽取：先定实体与类型，再在实体之间抽关系。
+        // 一次性让模型吐 {"objects":[],"relations":[]} 时，关系行经常引用不存在的实体名，
+        // 拆分后第二阶段只允许在已识别实体间连边，脏数据显著减少。
+        List<Map<String, Object>> objects;
+        List<Map<String, Object>> relations;
         try {
-            chatModel.stream(List.of(
-                    ModelMessage.system("你是严谨的知识图谱抽取引擎，只输出 JSON，不输出任何解释文字。"),
-                    ModelMessage.user(prompt)), answer::append);
-        } catch (Exception e) {
-            mapStatus(mapping, "FAILED", "模型调用失败：" + e.getMessage());
-            throw ApiException.validation("模型调用失败：" + e.getMessage());
+            objects = extractObjects(text, types);
+            relations = extractRelations(text, types, objects);
+        } catch (ApiException e) {
+            mapStatus(mapping, "FAILED", e.getMessage());
+            throw e;
         }
 
-        Map<String, Object> payload;
-        try {
-            payload = objectMapper.readValue(extractJson(answer.toString()),
-                    new TypeReference<Map<String, Object>>() {
-                    });
-        } catch (Exception e) {
-            mapStatus(mapping, "FAILED", "模型输出不是合法 JSON");
-            throw ApiException.validation("模型输出不是合法 JSON，抽取失败");
-        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("objects", objects);
+        payload.put("relations", relations);
 
         Map<String, OntologyTypeEntity> objectTypes = new LinkedHashMap<>();
         Map<String, OntologyTypeEntity> relationTypes = new LinkedHashMap<>();
@@ -251,57 +247,111 @@ public class OntologyMappingService {
         return truncate(builder.toString(), MAX_TEXT_CHARS);
     }
 
-    private String buildPrompt(String text, List<OntologyTypeEntity> types) {
-        StringBuilder builder = new StringBuilder();
-        builder.append("从文本中抽取实体与关系，只输出 JSON。\n\n");
-
-        builder.append("可用的对象类型（objects.type 用 apiName）：\n");
+    /** 第一阶段：实体识别与类型判定。 */
+    private List<Map<String, Object>> extractObjects(String text, List<OntologyTypeEntity> types) {
+        StringBuilder prompt = new StringBuilder();
+        prompt.append("从文本中抽取实体，只输出 JSON。\n\n可用的对象类型（type 用 apiName）：\n");
         int count = 0;
         for (OntologyTypeEntity type : types) {
             if (!OntologyTypeService.KIND_OBJECT.equals(type.getKind()) || count >= MAX_TYPES_IN_PROMPT) {
                 continue;
             }
-            builder.append("- ").append(type.getApiName()).append("（").append(type.getDisplayName()).append("）");
+            prompt.append("- ").append(type.getApiName()).append("（").append(type.getDisplayName()).append("）");
             List<String> propertyNames = new ArrayList<>();
             for (var property : readDefinition(type).propertiesOrEmpty()) {
                 propertyNames.add(property.apiName());
             }
             if (!propertyNames.isEmpty()) {
-                builder.append("，属性：").append(String.join("、", propertyNames));
+                prompt.append("，属性：").append(String.join("、", propertyNames));
             }
-            builder.append('\n');
+            prompt.append('\n');
             count++;
         }
+        prompt.append("""
 
-        builder.append("\n可用的关系类型（relations.type 用 apiName，from/to 填实体 name）：\n");
+                输出格式：
+                {"objects":[{"type":"对象类型apiName","name":"实体名","properties":{"属性apiName":"值"}}]}
+
+                规则：
+                1. type 必须是上面列出的 apiName；不属于任何列出的类型的一律不要输出。
+                2. name 必须原样出现在文本里，不要翻译、不要概括、不要编造。
+                3. properties 只填该类型声明过的属性，文本里没有的不要臆测。
+                4. 同一实体只出现一次。
+                5. 本节只抽实体，不要输出任何关系。
+
+                文本：
+                """);
+        prompt.append(text);
+
+        Map<String, Object> payload = callJson(prompt.toString(), "你是严谨的命名实体识别器，只输出 JSON。");
+        List<Map<String, Object>> objects = asMapList(payload.get("objects"));
+        return objects == null ? List.of() : objects;
+    }
+
+    /** 第二阶段：在已识别实体之间抽关系。 */
+    private List<Map<String, Object>> extractRelations(String text, List<OntologyTypeEntity> types,
+                                                       List<Map<String, Object>> objects) {
+        if (objects.isEmpty()) {
+            return List.of();
+        }
+        StringBuilder prompt = new StringBuilder();
+        prompt.append("已知从文本中抽出的实体，请继续抽取它们之间的关系，只输出 JSON。\n\n");
+        prompt.append("实体列表：\n");
+        for (Map<String, Object> object : objects) {
+            prompt.append("- ").append(asString(object.get("name")))
+                    .append("（类型 ").append(asString(object.get("type"))).append("）\n");
+        }
+
+        prompt.append("\n可用的关系类型（type 用 apiName）：\n");
         for (OntologyTypeEntity type : types) {
             if (!OntologyTypeService.KIND_RELATION.equals(type.getKind())) {
                 continue;
             }
             var spec = readDefinition(type).relationSpec();
-            builder.append("- ").append(type.getApiName()).append("（").append(type.getDisplayName()).append("）");
+            prompt.append("- ").append(type.getApiName()).append("（").append(type.getDisplayName()).append("）");
             if (spec != null && spec.sourceTypeApiName() != null && spec.targetTypeApiName() != null) {
-                builder.append("：").append(spec.sourceTypeApiName()).append(" → ").append(spec.targetTypeApiName());
+                prompt.append("：").append(spec.sourceTypeApiName()).append(" → ").append(spec.targetTypeApiName());
             }
-            builder.append('\n');
+            prompt.append('\n');
         }
 
-        builder.append("""
+        prompt.append("""
 
                 输出格式：
-                {"objects":[{"type":"对象类型apiName","name":"实体名","properties":{"属性apiName":"值"}}],
-                 "relations":[{"type":"关系类型apiName","from":"起点实体名","to":"终点实体名"}]}
+                {"relations":[{"type":"关系类型apiName","from":"起点实体名","to":"终点实体名"}]}
 
                 规则：
-                1. 实体名必须出现在原文里，不要编造或翻译。
-                2. 只输出属于上述类型的事实，类型不在列表中的一律不要输出。
-                3. 关系两端必须在 objects 里出现，或已在图谱中存在。
-                4. 没有可抽取内容时输出 {"objects":[],"relations":[]}。
+                1. type 必须是上面列出的关系类型 apiName。
+                2. from 与 to 必须严格等于实体列表里的 name，不能新造实体。
+                3. 关系方向要符合关系类型定义里的 起点 → 终点。
+                4. 只有文本明确表达的关系才输出，推测出来的不要输出。
+                5. 没有关系时输出 {"relations":[]}。
 
-                文本：
+                原文：
                 """);
-        builder.append(text);
-        return builder.toString();
+        prompt.append(text);
+
+        Map<String, Object> payload = callJson(prompt.toString(), "你是严谨的关系抽取器，只输出 JSON。");
+        List<Map<String, Object>> relations = asMapList(payload.get("relations"));
+        return relations == null ? List.of() : relations;
+    }
+
+    /** 调模型并解析出 JSON 对象，失败时给出可读错误。 */
+    private Map<String, Object> callJson(String prompt, String system) {
+        StringBuilder answer = new StringBuilder();
+        try {
+            chatModel.stream(List.of(ModelMessage.system(system), ModelMessage.user(prompt)), answer::append);
+        } catch (Exception e) {
+            throw ApiException.validation("模型调用失败：" + e.getMessage());
+        }
+        try {
+            Map<String, Object> payload = objectMapper.readValue(extractJson(answer.toString()),
+                    new TypeReference<Map<String, Object>>() {
+                    });
+            return payload == null ? Map.of() : payload;
+        } catch (Exception e) {
+            throw ApiException.validation("模型输出不是合法 JSON，抽取失败");
+        }
     }
 
     private void mapStatus(OntologyMappingEntity mapping, String status, String summary) {
