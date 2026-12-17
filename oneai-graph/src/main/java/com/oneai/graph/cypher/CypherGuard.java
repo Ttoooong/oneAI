@@ -3,6 +3,7 @@ package com.oneai.graph.cypher;
 import com.oneai.common.error.ApiException;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -23,6 +24,9 @@ public final class CypherGuard {
 
     private static final Pattern MULTI_STATEMENT = Pattern.compile(";\\s*\\S");
     private static final Pattern COMMENT = Pattern.compile("//|/\\*");
+    /** 节点模式：(变量:OntologyInstance)，变量可为空。 */
+    private static final Pattern NODE = Pattern.compile(
+            "\\(\\s*([A-Za-z_]\\w*)?\\s*:\\s*OntologyInstance\\s*\\)", Pattern.CASE_INSENSITIVE);
 
     private CypherGuard() {
     }
@@ -72,7 +76,73 @@ public final class CypherGuard {
             throw ApiException.validation("Cypher 必须包含 $tenantId 与 $spaceId 过滤条件");
         }
 
+        validateTenantIsolation(cypher, stripped);
         return enforceLimit(cypher, maxLimit);
+    }
+
+    /**
+     * 校验租户隔离的「结构」而不只是「出现过参数」。
+     *
+     * <p>只检查 {@code $tenantId} / {@code $spaceId} 是否出现是不够的：
+     * {@code WHERE n.tenantId = $tenantId AND n.spaceId = $spaceId OR true}
+     * 会让整个条件恒真，在 Neo4j 上直接读到别的租户。因此这里要求：</p>
+     *
+     * <ul>
+     *   <li>必须存在 WHERE，且位于 MATCH 与 RETURN 之间；</li>
+     *   <li>禁止 OR、WITH、UNWIND——它们能让已写好的过滤条件失效或重绑定变量；</li>
+     *   <li>MATCH 里每个节点变量都必须显式带 {@code tenantId = $tenantId} 与
+     *       {@code spaceId = $spaceId}，匿名节点直接拒绝。</li>
+     * </ul>
+     *
+     * <p>在「只有 AND 合取」的前提下，"每个变量都带两条等值条件" 等价于
+     * 整个查询结果必然落在当前租户与空间内。</p>
+     */
+    private static void validateTenantIsolation(String cypher, String stripped) {
+        // 先拦住能破坏合取语义的写法
+        for (String keyword : List.of("OR", "UNWIND")) {
+            if (Pattern.compile("\\b" + keyword + "\\b").matcher(stripped).find()) {
+                throw ApiException.validation("Cypher 不允许使用 " + keyword
+                        + "：会绕过租户隔离，请改为全部用 AND 连接的条件");
+            }
+        }
+        // WITH 子句能重绑定变量、丢掉已有过滤；但 STARTS WITH / ENDS WITH 是合法运算符，先剔除再判
+        String withoutStringOps = stripped.replace("STARTS WITH", "STARTS").replace("ENDS WITH", "ENDS");
+        if (Pattern.compile("\\bWITH\\b").matcher(withoutStringOps).find()) {
+            throw ApiException.validation("Cypher 不允许使用 WITH 子句：会绕过租户隔离");
+        }
+
+        int whereIndex = stripped.indexOf(" WHERE ");
+        int returnIndex = stripped.indexOf(" RETURN ");
+        if (whereIndex < 0) {
+            throw ApiException.validation("Cypher 必须包含 WHERE 租户过滤条件");
+        }
+        if (returnIndex >= 0 && returnIndex < whereIndex) {
+            throw ApiException.validation("Cypher 的 WHERE 必须写在 RETURN 之前");
+        }
+        String whereClause = returnIndex > whereIndex
+                ? stripped.substring(whereIndex, returnIndex)
+                : stripped.substring(whereIndex);
+
+        Matcher nodeMatcher = NODE.matcher(cypher);
+        int nodes = 0;
+        while (nodeMatcher.find()) {
+            String variable = nodeMatcher.group(1);
+            if (variable == null || variable.isBlank()) {
+                throw ApiException.validation("Cypher 的每个节点都必须命名，并显式过滤租户与空间");
+            }
+            nodes++;
+            if (!Pattern.compile("\\b" + Pattern.quote(variable) + "\\s*\\.\\s*TENANTID\\s*=\\s*\\$TENANTID",
+                    Pattern.CASE_INSENSITIVE).matcher(whereClause).find()
+                    || !Pattern.compile("\\b" + Pattern.quote(variable) + "\\s*\\.\\s*SPACEID\\s*=\\s*\\$SPACEID",
+                    Pattern.CASE_INSENSITIVE).matcher(whereClause).find()) {
+                throw ApiException.validation("节点变量 " + variable
+                        + " 缺少租户过滤条件：必须写成 " + variable + ".tenantId = $tenantId 且 "
+                        + variable + ".spaceId = $spaceId");
+            }
+        }
+        if (nodes == 0) {
+            throw ApiException.validation("Cypher 必须包含 (:OntologyInstance) 节点模式");
+        }
     }
 
     private static String stripFence(String cypher) {

@@ -132,7 +132,9 @@ public class Text2CypherService {
                 5. 每个节点都必须带 变量.tenantId = $tenantId 且 变量.spaceId = $spaceId 条件；
                 6. 只能使用 schema 里出现过的属性名，不要臆造；
                 7. 最多返回 %d 行，未确定时用 LIMIT %d；
-                8. 关系两跳以内，写法形如 (a:OntologyInstance)-[:REL*1..2]->(b:OntologyInstance)。
+                8. 关系两跳以内，写法形如 (a:OntologyInstance)-[:REL*1..2]->(b:OntologyInstance)；
+                9. 禁止使用 OR、WITH、UNWIND，所有过滤条件必须用 AND 连接（否则会被安全校验拒绝）；
+                10. 无法同时满足多个候选条件时，选择最能代表问题意图的那一个。
                 
                 可用属性：id、title、businessKey、typeId，以及各对象类型的 properties 中列出的属性名。
                 
