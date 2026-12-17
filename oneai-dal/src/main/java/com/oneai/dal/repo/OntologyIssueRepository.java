@@ -20,4 +20,6 @@ public interface OntologyIssueRepository extends JpaRepository<OntologyIssueEnti
     long countByTenantIdAndSpaceIdAndKind(String tenantId, String spaceId, String kind);
 
     void deleteByTenantIdAndSpaceIdAndKind(String tenantId, String spaceId, String kind);
+
+    void deleteByTenantIdAndSpaceId(String tenantId, String spaceId);
 }

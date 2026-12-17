@@ -20,4 +20,19 @@ public interface GraphIndexer {
     void deleteEdgesOfType(String tenantId, String spaceId, String relationTypeId);
 
     void deleteEdgesOfInstance(String tenantId, String spaceId, String instanceId);
+
+    /** 删除整个空间的镜像数据，用于空间删除或重建索引。 */
+    default void deleteSpace(String tenantId, String spaceId) {
+        // 关系型引擎无需清理
+    }
+
+    /** 图库中的节点数量，用于一致性校验；不支持时返回 -1。 */
+    default long countNodes(String tenantId, String spaceId) {
+        return -1;
+    }
+
+    /** 图库中的关系数量，用于一致性校验；不支持时返回 -1。 */
+    default long countEdges(String tenantId, String spaceId) {
+        return -1;
+    }
 }

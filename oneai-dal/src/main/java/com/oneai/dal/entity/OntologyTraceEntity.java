@@ -70,6 +70,20 @@ public class OntologyTraceEntity {
     @Column(name = "elapsed_ms", nullable = false)
     private long elapsedMs;
 
+    /** 关联的助手消息与会话，便于从回答跳到依据。 */
+    @Column(name = "message_id", length = 36)
+    private String messageId;
+
+    @Column(name = "session_id", length = 36)
+    private String sessionId;
+
+    /** 用户反馈：true 有用 / false 无用 / null 未评价。 */
+    @Column(name = "useful")
+    private Boolean useful;
+
+    @Column(length = 512)
+    private String feedback;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 }

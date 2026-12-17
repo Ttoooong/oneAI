@@ -7,8 +7,13 @@ import com.oneai.contract.graph.GraphDtos.UpdateSpaceRequest;
 import com.oneai.dal.entity.OntologySpaceEntity;
 import com.oneai.dal.repo.OntologyEdgeRepository;
 import com.oneai.dal.repo.OntologyInstanceRepository;
+import com.oneai.dal.repo.OntologyIssueRepository;
+import com.oneai.dal.repo.OntologyMappingRepository;
+import com.oneai.dal.repo.OntologyPackageRepository;
 import com.oneai.dal.repo.OntologySpaceRepository;
+import com.oneai.dal.repo.OntologyTraceRepository;
 import com.oneai.dal.repo.OntologyTypeRepository;
+import com.oneai.graph.query.GraphIndexer;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -28,18 +33,36 @@ public class OntologySpaceService {
     private final OntologyTypeRepository typeRepository;
     private final OntologyInstanceRepository instanceRepository;
     private final OntologyEdgeRepository edgeRepository;
+    private final OntologyMappingRepository mappingRepository;
+    private final OntologyPackageRepository packageRepository;
+    private final OntologyIssueRepository issueRepository;
+    private final OntologyTraceRepository traceRepository;
     private final OntologyHistoryService historyService;
+    private final OntologyVectorService vectorService;
+    private final GraphIndexer graphIndexer;
 
     public OntologySpaceService(OntologySpaceRepository spaceRepository,
                                 OntologyTypeRepository typeRepository,
                                 OntologyInstanceRepository instanceRepository,
                                 OntologyEdgeRepository edgeRepository,
-                                OntologyHistoryService historyService) {
+                                OntologyMappingRepository mappingRepository,
+                                OntologyPackageRepository packageRepository,
+                                OntologyIssueRepository issueRepository,
+                                OntologyTraceRepository traceRepository,
+                                OntologyHistoryService historyService,
+                                OntologyVectorService vectorService,
+                                GraphIndexer graphIndexer) {
         this.spaceRepository = spaceRepository;
         this.typeRepository = typeRepository;
         this.instanceRepository = instanceRepository;
         this.edgeRepository = edgeRepository;
+        this.mappingRepository = mappingRepository;
+        this.packageRepository = packageRepository;
+        this.issueRepository = issueRepository;
+        this.traceRepository = traceRepository;
         this.historyService = historyService;
+        this.vectorService = vectorService;
+        this.graphIndexer = graphIndexer;
     }
 
     /**
@@ -110,6 +133,13 @@ public class OntologySpaceService {
         edgeRepository.deleteAll(edgeRepository.findByTenantIdAndSpaceId(tenantId, spaceId));
         instanceRepository.deleteAll(instanceRepository.findByTenantIdAndSpaceIdOrderByUpdatedAtDesc(tenantId, spaceId));
         typeRepository.deleteAll(typeRepository.findByTenantIdAndSpaceIdOrderByKindAscDisplayNameAsc(tenantId, spaceId));
+        // 空间删除必须把映射、定义包、问题项、推理轨迹一并清掉，否则会留下指向已删空间的孤儿数据
+        mappingRepository.deleteByTenantIdAndSpaceId(tenantId, spaceId);
+        packageRepository.deleteByTenantIdAndSpaceId(tenantId, spaceId);
+        issueRepository.deleteByTenantIdAndSpaceId(tenantId, spaceId);
+        traceRepository.deleteByTenantIdAndSpaceId(tenantId, spaceId);
+        graphIndexer.deleteSpace(tenantId, spaceId);
+        vectorService.invalidate(tenantId, spaceId);
         spaceRepository.delete(entity);
         historyService.record(tenantId, spaceId, "SPACE", entity.getId(), entity.getName(), "DELETE",
                 null, null, operatorId);

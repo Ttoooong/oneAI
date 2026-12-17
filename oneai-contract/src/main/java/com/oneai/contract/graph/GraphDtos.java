@@ -70,12 +70,20 @@ public final class GraphDtos {
             Boolean directed) {
     }
 
-    /** 动作规格：参数、校验与执行效果说明。 */
+    /** 动作规格：参数、校验、执行效果与审批要求。 */
     public record ActionSpec(
             List<PropertyDef> parameters,
             String validationExpression,
             String effectDescription,
-            Boolean requiresApproval) {
+            Boolean requiresApproval,
+            /** 执行后要写回实例的属性变更：property 为属性 apiName，expression 为受限表达式。 */
+            List<PropertyEffect> effects) {
+    }
+
+    /** 动作执行时对单个属性的赋值表达式。 */
+    public record PropertyEffect(
+            @NotBlank @Size(max = 128) String property,
+            @NotBlank @Size(max = 512) String expression) {
     }
 
     /** 函数规格：入参、返回类型与表达式。 */
@@ -414,6 +422,29 @@ public final class GraphDtos {
     public record RelationStat(String apiName, String displayName, long edgeCount) {
     }
 
+    // ---------- 通用分页 ----------
+
+    /** 分页结果。列表接口统一返回该结构，避免一次拉全量。 */
+    public record PageResult<T>(
+            List<T> items,
+            long total,
+            int page,
+            int size,
+            boolean hasMore) {
+
+        public static <T> PageResult<T> of(List<T> items, long total, int page, int size) {
+            int safeSize = Math.max(1, size);
+            boolean hasMore = (long) (page + 1) * safeSize < total;
+            return new PageResult<>(items, total, page, safeSize, hasMore);
+        }
+    }
+
+    public record GraphSliceRequest(
+            String typeId,
+            String keyword,
+            Integer limit) {
+    }
+
     // ---------- 实体级语义检索 ----------
 
     public record EntityVectorHit(
@@ -464,6 +495,11 @@ public final class GraphDtos {
             int factCount,
             String origin,
             long elapsedMs,
+            /** 关联的助手消息 ID，便于从某条回答回看依据；工作流或手工触发时为空。 */
+            String messageId,
+            /** 用户反馈：true 有用 / false 无用 / null 未评价。 */
+            Boolean useful,
+            String feedback,
             Instant createdAt) {
     }
 
@@ -532,5 +568,95 @@ public final class GraphDtos {
             int edges,
             int skipped,
             List<String> warnings) {
+    }
+
+    // ---------- 动作与函数运行时 ----------
+
+    public record ActionExecuteRequest(
+            @NotBlank String instanceId,
+            /** 动作参数，键为 ActionSpec.parameters 里的 apiName。 */
+            Map<String, Object> parameters,
+            /** 需要审批的动作必须显式带上 true 才能执行。 */
+            Boolean approved) {
+    }
+
+    public record ActionExecuteResponse(
+            String actionId,
+            String actionName,
+            List<String> appliedChanges,
+            InstanceDto instance,
+            List<String> path) {
+    }
+
+    public record FunctionInvokeRequest(
+            Map<String, Object> parameters) {
+    }
+
+    public record FunctionInvokeResponse(
+            String functionId,
+            String functionName,
+            String returnType,
+            Object value) {
+    }
+
+    // ---------- 定义包差异与回滚 ----------
+
+    public record TypeDiff(
+            String apiName,
+            String displayName,
+            String kind,
+            List<String> changes) {
+    }
+
+    public record PackageDiffDto(
+            String packageId,
+            String packageName,
+            String packageVersion,
+            List<TypeDiff> added,
+            List<TypeDiff> removed,
+            List<TypeDiff> changed,
+            boolean identical) {
+    }
+
+    public record RestoreResult(
+            String targetKind,
+            String targetId,
+            String action,
+            String message) {
+    }
+
+    // ---------- 图引擎健康 ----------
+
+    public record GraphHealthDto(
+            String engine,
+            long instanceCount,
+            long edgeCount,
+            long graphNodeCount,
+            long graphEdgeCount,
+            boolean consistent,
+            List<String> warnings) {
+    }
+
+    public record GraphRebuildResult(
+            String engine,
+            int instances,
+            int edges,
+            long elapsedMs) {
+    }
+
+    // ---------- 推理反馈 ----------
+
+    public record TraceFeedbackRequest(
+            @jakarta.validation.constraints.NotNull Boolean useful,
+            @Size(max = 512) String comment) {
+    }
+
+    public record TraceStatsDto(
+            long total,
+            long rated,
+            long useful,
+            double usefulRate,
+            double avgFacts,
+            List<String> topSeeds) {
     }
 }

@@ -42,6 +42,14 @@ export interface ActionSpec {
   validationExpression?: string
   effectDescription?: string
   requiresApproval?: boolean
+  /** 执行动作时要写回的属性变更。 */
+  effects?: PropertyEffect[]
+}
+
+/** 动作执行效果：把 expression 的求值结果写入 property。 */
+export interface PropertyEffect {
+  property: string
+  expression: string
 }
 
 export interface FunctionSpec {
@@ -299,7 +307,83 @@ export interface OntologyTrace {
   factCount: number
   origin: string
   elapsedMs: number
+  messageId?: string | null
+  useful?: boolean | null
+  feedback?: string | null
   createdAt: string
+}
+
+export interface OntologyTraceStats {
+  total: number
+  rated: number
+  useful: number
+  usefulRate: number
+  avgFacts: number
+  topSeeds: string[]
+}
+
+export interface PageResult<T> {
+  items: T[]
+  total: number
+  page: number
+  size: number
+  hasMore: boolean
+}
+
+export interface ActionExecuteResult {
+  actionId: string
+  actionName: string
+  appliedChanges: string[]
+  instance: OntologyInstance
+  path: string[]
+}
+
+export interface FunctionInvokeResult {
+  functionId: string
+  functionName: string
+  returnType?: string | null
+  value: unknown
+}
+
+export interface TypeDiff {
+  apiName: string
+  displayName?: string | null
+  kind?: string | null
+  changes: string[]
+}
+
+export interface PackageDiff {
+  packageId: string
+  packageName: string
+  packageVersion: string
+  added: TypeDiff[]
+  removed: TypeDiff[]
+  changed: TypeDiff[]
+  identical: boolean
+}
+
+export interface RestoreResult {
+  targetKind: string
+  targetId: string
+  action: string
+  message: string
+}
+
+export interface GraphHealth {
+  engine: string
+  instanceCount: number
+  edgeCount: number
+  graphNodeCount: number
+  graphEdgeCount: number
+  consistent: boolean
+  warnings: string[]
+}
+
+export interface GraphRebuildResult {
+  engine: string
+  instances: number
+  edges: number
+  elapsedMs: number
 }
 
 export interface OntologyTraceDetail {
@@ -380,8 +464,18 @@ export const ontologyApi = {
     post<OntologyGroup>(`/ontology/spaces/${spaceId}/groups`, body),
   removeGroup: (groupId: string) => del<void>(`/ontology/groups/${groupId}`),
 
-  instances: (spaceId: string, typeId?: string) =>
-    get<OntologyInstance[]>(`/ontology/spaces/${spaceId}/instances${typeId ? `?typeId=${typeId}` : ''}`),
+  instances: (spaceId: string, options?: { typeId?: string; keyword?: string; page?: number; size?: number }) => {
+    const params = new URLSearchParams()
+    if (options?.typeId) {
+      params.set('typeId', options.typeId)
+    }
+    if (options?.keyword) {
+      params.set('keyword', options.keyword)
+    }
+    params.set('page', String(options?.page ?? 0))
+    params.set('size', String(options?.size ?? 50))
+    return get<PageResult<OntologyInstance>>(`/ontology/spaces/${spaceId}/instances?${params.toString()}`)
+  },
   createInstance: (spaceId: string, body: {
     typeId: string
     businessKey: string
@@ -392,11 +486,31 @@ export const ontologyApi = {
     put<OntologyInstance>(`/ontology/instances/${instanceId}`, body),
   removeInstance: (instanceId: string) => del<void>(`/ontology/instances/${instanceId}`),
 
-  edges: (spaceId: string, instanceId?: string) =>
-    get<OntologyEdge[]>(`/ontology/spaces/${spaceId}/edges${instanceId ? `?instanceId=${instanceId}` : ''}`),
+  edges: (spaceId: string, options?: { instanceId?: string; page?: number; size?: number }) => {
+    const params = new URLSearchParams()
+    if (options?.instanceId) {
+      params.set('instanceId', options.instanceId)
+    }
+    params.set('page', String(options?.page ?? 0))
+    params.set('size', String(options?.size ?? 100))
+    return get<PageResult<OntologyEdge>>(`/ontology/spaces/${spaceId}/edges?${params.toString()}`)
+  },
   createEdge: (spaceId: string, body: { relationTypeId: string; fromId: string; toId: string }) =>
     post<OntologyEdge>(`/ontology/spaces/${spaceId}/edges`, body),
   removeEdge: (edgeId: string) => del<void>(`/ontology/edges/${edgeId}`),
+
+  /** 画布专用有界子图：限制节点规模，避免全量加载。 */
+  slice: (spaceId: string, options?: { typeId?: string; keyword?: string; limit?: number }) => {
+    const params = new URLSearchParams()
+    if (options?.typeId) {
+      params.set('typeId', options.typeId)
+    }
+    if (options?.keyword) {
+      params.set('keyword', options.keyword)
+    }
+    params.set('limit', String(options?.limit ?? 200))
+    return get<GraphSlice>(`/ontology/spaces/${spaceId}/graph/slice?${params.toString()}`)
+  },
 
   search: (spaceId: string, q: string, limit = 20) =>
     get<OntologySearchResponse>(`/ontology/spaces/${spaceId}/search?q=${encodeURIComponent(q)}&limit=${limit}`),
@@ -462,6 +576,33 @@ export const ontologyApi = {
     post<RuleEvaluationResponse>(`/ontology/spaces/${spaceId}/rules/evaluate`, { instanceId }),
   evaluateAction: (typeId: string, properties: Record<string, unknown>) =>
     post<RuleEvaluationResponse>(`/ontology/types/${typeId}/actions/evaluate`, properties),
+
+  // ---------- 动作与函数运行时 ----------
+  executeAction: (typeId: string, body: {
+    instanceId: string
+    parameters?: Record<string, unknown>
+    approved?: boolean
+  }) => post<ActionExecuteResult>(`/ontology/types/${typeId}/actions/execute`, body),
+  invokeFunction: (typeId: string, parameters: Record<string, unknown>) =>
+    post<FunctionInvokeResult>(`/ontology/types/${typeId}/functions/invoke`, { parameters }),
+
+  // ---------- 版本与回滚 ----------
+  diffPackage: (packageId: string) => get<PackageDiff>(`/ontology/packages/${packageId}/diff`),
+  restorePackage: (packageId: string) =>
+    post<RestoreResult>(`/ontology/packages/${packageId}/restore`),
+  restoreHistory: (historyId: string) =>
+    post<RestoreResult>(`/ontology/history/${historyId}/restore`),
+
+  // ---------- 图引擎运维 ----------
+  graphHealth: (spaceId: string) => get<GraphHealth>(`/ontology/spaces/${spaceId}/graph/health`),
+  rebuildGraph: (spaceId: string) =>
+    post<GraphRebuildResult>(`/ontology/spaces/${spaceId}/graph/rebuild`),
+
+  // ---------- 推理反馈 ----------
+  traceFeedback: (traceId: string, body: { useful: boolean; comment?: string }) =>
+    post<OntologyTrace>(`/ontology/traces/${traceId}/feedback`, body),
+  traceStats: (spaceId: string) =>
+    get<OntologyTraceStats>(`/ontology/spaces/${spaceId}/traces/stats`),
 
   // ---------- 导入导出 ----------
   exportSpace: (spaceId: string) => get<ExportBundle>(`/ontology/spaces/${spaceId}/export`),

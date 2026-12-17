@@ -2,8 +2,8 @@
   <div class="panel-wrap">
     <header class="panel-head">
       <div>
-        <h2>模型导入导出</h2>
-        <p>把整个本体空间导成可读 JSON；同一份文件可导入到别的空间或版本库。</p>
+        <h2>模型搬运</h2>
+        <p>把整个本体空间导成可读 JSON，或把别处的模型搬进来；同一份文件可进版本库。</p>
       </div>
       <div class="head-actions">
         <button class="btn btn-sm" :disabled="exporting || !spaceId" @click="doExport">

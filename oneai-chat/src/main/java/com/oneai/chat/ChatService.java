@@ -15,10 +15,12 @@ import com.oneai.dal.repo.ChatMessageRepository;
 import com.oneai.dal.repo.ChatSessionRepository;
 import com.oneai.dal.repo.UsageRecordRepository;
 import com.oneai.graph.OntologyGraphService;
+import com.oneai.graph.OntologyTraceService;
 import com.oneai.kb.RetrievalService;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.springframework.stereotype.Service;
@@ -46,17 +48,19 @@ public class ChatService {
     private final ChatModel chatModel;
     private final RetrievalService retrievalService;
     private final OntologyGraphService graphService;
+    private final OntologyTraceService traceService;
     private final ChatSessionRepository sessionRepository;
     private final ChatMessageRepository messageRepository;
     private final UsageRecordRepository usageRepository;
 
     public ChatService(ChatModel chatModel, RetrievalService retrievalService,
-                       OntologyGraphService graphService,
+                       OntologyGraphService graphService, OntologyTraceService traceService,
                        ChatSessionRepository sessionRepository, ChatMessageRepository messageRepository,
                        UsageRecordRepository usageRepository) {
         this.chatModel = chatModel;
         this.retrievalService = retrievalService;
         this.graphService = graphService;
+        this.traceService = traceService;
         this.sessionRepository = sessionRepository;
         this.messageRepository = messageRepository;
         this.usageRepository = usageRepository;
@@ -100,7 +104,8 @@ public class ChatService {
         ChatSessionEntity session = requireSession(tenantId, userId, request.sessionId());
 
         List<Citation> citations = new ArrayList<>();
-        String context = buildContext(tenantId, request, citations);
+        List<OntologyEvidence> evidence = new ArrayList<>();
+        String context = buildContext(tenantId, request, citations, evidence);
 
         List<ModelMessage> messages = new ArrayList<>();
         messages.add(ModelMessage.system(SYSTEM_PROMPT));
@@ -129,7 +134,8 @@ public class ChatService {
         sessionRepository.save(session);
 
         int promptTokens = messages.stream().mapToInt(m -> TokenCounter.estimate(m.content())).sum();
-        return new ChatPreparation(citations, messages, session.getId(), userMessage.getId(), promptTokens);
+        return new ChatPreparation(citations, messages, session.getId(), userMessage.getId(),
+                promptTokens, List.copyOf(evidence));
     }
 
     /**
@@ -155,6 +161,13 @@ public class ChatService {
         assistant.setCreatedAt(Instant.now());
         messageRepository.save(assistant);
 
+        // 把本次检索的轨迹挂到回答上，前端才能"点开看依据"
+        List<String> traceIds = preparation.ontologyEvidence().stream()
+                .map(OntologyEvidence::traceId)
+                .filter(Objects::nonNull)
+                .toList();
+        traceService.attachMessage(tenantId, traceIds, preparation.sessionId(), assistant.getId());
+
         UsageRecordEntity usage = new UsageRecordEntity();
         usage.setId(UUID.randomUUID().toString());
         usage.setTenantId(tenantId);
@@ -169,7 +182,8 @@ public class ChatService {
         return content;
     }
 
-    private String buildContext(String tenantId, ChatRequest request, List<Citation> citations) {
+    private String buildContext(String tenantId, ChatRequest request, List<Citation> citations,
+                                List<OntologyEvidence> evidence) {
         StringBuilder context = new StringBuilder();
 
         List<String> kbIds = request.knowledgeBaseIds() == null ? List.of() : request.knowledgeBaseIds();
@@ -194,6 +208,8 @@ public class ChatService {
                     GRAPH_MAX_HOPS, GRAPH_NODE_LIMIT);
             if (graphContext.hit()) {
                 context.append(graphContext.text()).append("\n\n");
+                evidence.add(new OntologyEvidence(spaceId, graphContext.traceId(),
+                        graphContext.seedTitles(), graphContext.facts()));
             }
         }
 

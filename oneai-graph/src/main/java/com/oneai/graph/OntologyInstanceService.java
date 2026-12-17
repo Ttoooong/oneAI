@@ -6,7 +6,11 @@ import com.oneai.common.error.ApiException;
 import com.oneai.contract.graph.GraphDtos.CreateEdgeRequest;
 import com.oneai.contract.graph.GraphDtos.CreateInstanceRequest;
 import com.oneai.contract.graph.GraphDtos.EdgeDto;
+import com.oneai.contract.graph.GraphDtos.GraphEdge;
+import com.oneai.contract.graph.GraphDtos.GraphNode;
+import com.oneai.contract.graph.GraphDtos.GraphSlice;
 import com.oneai.contract.graph.GraphDtos.InstanceDto;
+import com.oneai.contract.graph.GraphDtos.PageResult;
 import com.oneai.contract.graph.GraphDtos.PropertyDef;
 import com.oneai.contract.graph.GraphDtos.SearchHit;
 import com.oneai.contract.graph.GraphDtos.SearchResponse;
@@ -24,10 +28,19 @@ import com.oneai.graph.query.GraphIndexer;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,6 +49,11 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class OntologyInstanceService {
+
+    private static final Logger log = LoggerFactory.getLogger(OntologyInstanceService.class);
+
+    private static final int MAX_PAGE_SIZE = 200;
+    private static final int MAX_SLICE_NODES = 300;
 
     private final OntologyInstanceRepository instanceRepository;
     private final OntologyEdgeRepository edgeRepository;
@@ -46,6 +64,9 @@ public class OntologyInstanceService {
     private final OntologyVectorService vectorService;
     private final OntologyRuleService ruleService;
     private final ObjectMapper objectMapper;
+    private final String searchMode;
+    /** 全文索引是否可用：首次失败后不再重试，避免每次检索都触发一次异常。 */
+    private final AtomicBoolean fullTextAvailable = new AtomicBoolean(true);
 
     public OntologyInstanceService(OntologyInstanceRepository instanceRepository,
                                    OntologyEdgeRepository edgeRepository,
@@ -55,7 +76,8 @@ public class OntologyInstanceService {
                                    GraphIndexer graphIndexer,
                                    OntologyVectorService vectorService,
                                    OntologyRuleService ruleService,
-                                   ObjectMapper objectMapper) {
+                                   ObjectMapper objectMapper,
+                                   @Value("${oneai.graph.search.mode:auto}") String searchMode) {
         this.instanceRepository = instanceRepository;
         this.edgeRepository = edgeRepository;
         this.typeRepository = typeRepository;
@@ -65,6 +87,7 @@ public class OntologyInstanceService {
         this.vectorService = vectorService;
         this.ruleService = ruleService;
         this.objectMapper = objectMapper;
+        this.searchMode = searchMode == null ? "auto" : searchMode.trim().toLowerCase();
     }
 
     // ---------- 实例 ----------
@@ -75,6 +98,134 @@ public class OntologyInstanceService {
                 ? instanceRepository.findByTenantIdAndSpaceIdOrderByUpdatedAtDesc(tenantId, spaceId)
                 : instanceRepository.findByTenantIdAndSpaceIdAndTypeIdOrderByUpdatedAtDesc(tenantId, spaceId, typeId);
         return entities.stream().map(e -> toDto(e, types)).toList();
+    }
+
+    /**
+     * 分页读取实例：列表页与画布都走这里，避免一次把全量数据拉进浏览器。
+     */
+    public PageResult<InstanceDto> pageInstances(String tenantId, String spaceId, String typeId,
+                                                 String keyword, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(MAX_PAGE_SIZE, size));
+        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "updatedAt"));
+        boolean hasType = typeId != null && !typeId.isBlank();
+        boolean hasKeyword = keyword != null && !keyword.isBlank();
+        String kw = hasKeyword ? keyword.trim() : "";
+
+        Page<OntologyInstanceEntity> result;
+        if (hasType && hasKeyword) {
+            result = instanceRepository.findByTenantIdAndSpaceIdAndTypeIdAndSearchTextContainingIgnoreCase(
+                    tenantId, spaceId, typeId, kw, pageable);
+        } else if (hasType) {
+            result = instanceRepository.findByTenantIdAndSpaceIdAndTypeId(tenantId, spaceId, typeId, pageable);
+        } else if (hasKeyword) {
+            result = instanceRepository.findByTenantIdAndSpaceIdAndSearchTextContainingIgnoreCase(
+                    tenantId, spaceId, kw, pageable);
+        } else {
+            result = instanceRepository.findByTenantIdAndSpaceId(tenantId, spaceId, pageable);
+        }
+
+        Map<String, OntologyTypeEntity> types = typeIndex(tenantId, spaceId);
+        List<InstanceDto> items = result.getContent().stream().map(e -> toDto(e, types)).toList();
+        return PageResult.of(items, result.getTotalElements(), safePage, safeSize);
+    }
+
+    /**
+     * 画布用的有界子图：先取最近的一批实例，再只保留两端都在集合内的关系。
+     *
+     * <p>与其把全量节点灌进力导向布局，不如显式限制规模；超出部分由前端翻页或按类型过滤。</p>
+     */
+    public GraphSlice slice(String tenantId, String spaceId, String typeId, String keyword, int limit) {
+        int size = Math.max(1, Math.min(MAX_SLICE_NODES, limit));
+        Pageable pageable = PageRequest.of(0, size, Sort.by(Sort.Direction.DESC, "updatedAt"));
+        boolean hasType = typeId != null && !typeId.isBlank();
+        boolean hasKeyword = keyword != null && !keyword.isBlank();
+        String kw = hasKeyword ? keyword.trim() : "";
+
+        Page<OntologyInstanceEntity> page;
+        if (hasType && hasKeyword) {
+            page = instanceRepository.findByTenantIdAndSpaceIdAndTypeIdAndSearchTextContainingIgnoreCase(
+                    tenantId, spaceId, typeId, kw, pageable);
+        } else if (hasType) {
+            page = instanceRepository.findByTenantIdAndSpaceIdAndTypeId(tenantId, spaceId, typeId, pageable);
+        } else if (hasKeyword) {
+            page = instanceRepository.findByTenantIdAndSpaceIdAndSearchTextContainingIgnoreCase(
+                    tenantId, spaceId, kw, pageable);
+        } else {
+            page = instanceRepository.findByTenantIdAndSpaceId(tenantId, spaceId, pageable);
+        }
+
+        List<OntologyInstanceEntity> instances = page.getContent();
+        if (instances.isEmpty()) {
+            return new GraphSlice(List.of(), List.of(), List.of(), false);
+        }
+        Set<String> ids = new LinkedHashSet<>();
+        for (OntologyInstanceEntity instance : instances) {
+            ids.add(instance.getId());
+        }
+
+        Map<String, GraphNode> nodes = new LinkedHashMap<>();
+        Map<String, OntologyTypeEntity> types = typeIndex(tenantId, spaceId);
+        for (OntologyInstanceEntity instance : instances) {
+            OntologyTypeEntity type = types.get(instance.getTypeId());
+            nodes.put(instance.getId(), new GraphNode(
+                    instance.getId(),
+                    instance.getTypeId(),
+                    type == null ? "" : type.getApiName(),
+                    type == null ? "" : type.getDisplayName(),
+                    instance.getTitle(),
+                    instance.getBusinessKey(),
+                    0,
+                    readJson(instance.getPropertiesJson())));
+        }
+
+        Map<String, GraphEdge> edges = new LinkedHashMap<>();
+        for (OntologyEdgeEntity edge : edgeRepository.findByFromIdIn(tenantId, spaceId, ids)) {
+            if (!ids.contains(edge.getToId()) || !nodes.containsKey(edge.getToId())) {
+                continue;
+            }
+            edges.putIfAbsent(edge.getId(), toGraphEdge(edge, types));
+        }
+        for (OntologyEdgeEntity edge : edgeRepository.findByToIdIn(tenantId, spaceId, ids)) {
+            if (!ids.contains(edge.getFromId()) || !nodes.containsKey(edge.getFromId())) {
+                continue;
+            }
+            edges.putIfAbsent(edge.getId(), toGraphEdge(edge, types));
+        }
+
+        return new GraphSlice(new ArrayList<>(nodes.values()), new ArrayList<>(edges.values()),
+                List.copyOf(ids), page.getTotalElements() > size);
+    }
+
+    private GraphEdge toGraphEdge(OntologyEdgeEntity edge, Map<String, OntologyTypeEntity> types) {
+        OntologyTypeEntity relation = types.get(edge.getRelationTypeId());
+        return new GraphEdge(
+                edge.getId(),
+                edge.getRelationTypeId(),
+                relation == null ? "" : relation.getDisplayName(),
+                edge.getFromId(),
+                edge.getToId(),
+                true);
+    }
+
+    /**
+     * 关系分页：实例详情只展示与它相关的关系，避免整空间全量。
+     */
+    public PageResult<EdgeDto> pageEdges(String tenantId, String spaceId, String instanceId,
+                                         int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(MAX_PAGE_SIZE, size));
+        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdAt"));
+        Page<OntologyEdgeEntity> result = (instanceId == null || instanceId.isBlank())
+                ? edgeRepository.findByTenantIdAndSpaceId(tenantId, spaceId, pageable)
+                : edgeRepository.pageByInstance(tenantId, spaceId, instanceId, pageable);
+
+        Map<String, OntologyTypeEntity> types = typeIndex(tenantId, spaceId);
+        Map<String, String> titles = instanceTitles(result.getContent());
+        List<EdgeDto> items = result.getContent().stream()
+                .map(e -> toEdgeDto(e, types, titles))
+                .toList();
+        return PageResult.of(items, result.getTotalElements(), safePage, safeSize);
     }
 
     public InstanceDto getInstance(String tenantId, String instanceId) {
@@ -197,6 +348,13 @@ public class OntologyInstanceService {
         OntologyInstanceEntity to = requireInstance(tenantId, request.toId());
         validateRelationEndpoints(relation, from, to);
 
+        // 同一对实例之间重复建同类型关系没有语义，还可能污染多跳查询，直接拦掉
+        edgeRepository.findFirstByTenantIdAndSpaceIdAndRelationTypeIdAndFromIdAndToId(
+                tenantId, spaceId, request.relationTypeId(), request.fromId(), request.toId())
+                .ifPresent(existing -> {
+                    throw ApiException.conflict("关系已存在：同一对实例之间已有该类型的关系");
+                });
+
         OntologyEdgeEntity entity = new OntologyEdgeEntity();
         entity.setId(UUID.randomUUID().toString());
         entity.setTenantId(tenantId);
@@ -258,9 +416,7 @@ public class OntologyInstanceService {
             }
         }
 
-        List<OntologyInstanceEntity> instances = instanceRepository
-                .findByTenantIdAndSpaceIdAndSearchTextContainingIgnoreCase(
-                        tenantId, spaceId, keyword, PageRequest.of(0, size));
+        List<OntologyInstanceEntity> instances = searchInstances(tenantId, spaceId, keyword, size);
         for (OntologyInstanceEntity instance : instances) {
             OntologyTypeEntity type = types.get(instance.getTypeId());
             double score = 0.9;
@@ -288,6 +444,27 @@ public class OntologyInstanceService {
     }
 
     // ---------- 内部 ----------
+
+    /**
+     * 实例检索：优先走 MySQL 全文索引，索引缺失或方言不支持时自动回退 LIKE。
+     *
+     * <p>失败只重试一次：把结果记在 {@link #fullTextAvailable} 里，避免每次检索都抛一次异常。</p>
+     */
+    private List<OntologyInstanceEntity> searchInstances(String tenantId, String spaceId, String keyword,
+                                                         int size) {
+        Pageable pageable = PageRequest.of(0, size);
+        boolean wantFullText = !"like".equals(searchMode) && keyword != null && !keyword.isBlank();
+        if (wantFullText && fullTextAvailable.get()) {
+            try {
+                return instanceRepository.searchFullText(tenantId, spaceId, keyword, pageable);
+            } catch (Exception e) {
+                fullTextAvailable.set(false);
+                log.info("全文索引不可用，回退到 LIKE 检索：{}", e.getMessage());
+            }
+        }
+        return instanceRepository.findByTenantIdAndSpaceIdAndSearchTextContainingIgnoreCase(
+                tenantId, spaceId, keyword, pageable).getContent();
+    }
 
     public OntologyInstanceEntity requireInstance(String tenantId, String instanceId) {
         return instanceRepository.findByIdAndTenantId(instanceId, tenantId)

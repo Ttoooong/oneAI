@@ -2,8 +2,8 @@
   <div class="panel-wrap">
     <header class="panel-head">
       <div>
-        <h2>推理路径追溯</h2>
-        <p>每次 GraphRAG 检索都会留下当时的种子、子图与事实，用于回答「这条结论从哪来」。</p>
+        <h2>事实链回溯</h2>
+        <p>每次问答留下的检索依据都在这里：命中了哪些事实、沿哪些关系走的、拼给了模型什么。</p>
       </div>
       <div class="head-actions">
         <button class="btn btn-sm" :disabled="loading" @click="load">刷新</button>
@@ -12,6 +12,17 @@
     </header>
 
     <div v-if="error" class="alert-error">{{ error }}</div>
+
+    <div v-if="stats" class="stat-strip">
+      <div class="stat-item"><strong>{{ stats.total }}</strong><span>轨迹总数</span></div>
+      <div class="stat-item"><strong>{{ stats.rated }}</strong><span>已评价</span></div>
+      <div class="stat-item"><strong>{{ stats.usefulRate }}%</strong><span>好评率</span></div>
+      <div class="stat-item"><strong>{{ stats.avgFacts }}</strong><span>平均事实</span></div>
+      <div v-if="stats.topSeeds.length" class="seed-strip">
+        高频种子：
+        <span v-for="seed in stats.topSeeds" :key="seed" class="tag">{{ seed }}</span>
+      </div>
+    </div>
 
     <div v-if="!traces.length" class="empty">
       还没有推理轨迹。发起一次对话或运行带图谱节点的工作流后，这里会记录检索依据。
@@ -48,6 +59,21 @@
                 来源 {{ originText(detail.summary.origin) }}
               </p>
             </div>
+            <div class="feedback">
+              <span>这条依据有用吗？</span>
+              <button
+                :class="['btn', 'btn-sm', { 'btn-primary': detail.summary.useful === true }]"
+                @click="rate(true)"
+              >
+                有用
+              </button>
+              <button
+                :class="['btn', 'btn-sm', { 'btn-primary': detail.summary.useful === false }]"
+                @click="rate(false)"
+              >
+                无用
+              </button>
+            </div>
           </div>
 
           <div class="graph-box">
@@ -74,13 +100,21 @@
 
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
-import { ontologyApi, type OntologyTrace, type OntologyTraceDetail } from '@/api/ontology'
+import { useRoute } from 'vue-router'
+import {
+  ontologyApi,
+  type OntologyTrace,
+  type OntologyTraceDetail,
+  type OntologyTraceStats
+} from '@/api/ontology'
 import GraphCanvas from './GraphCanvas.vue'
 
 const props = defineProps<{ spaceId: string }>()
+const route = useRoute()
 
 const traces = ref<OntologyTrace[]>([])
 const detail = ref<OntologyTraceDetail | null>(null)
+const stats = ref<OntologyTraceStats | null>(null)
 const selectedId = ref('')
 const loading = ref(false)
 const error = ref('')
@@ -95,13 +129,21 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    traces.value = await ontologyApi.traces(props.spaceId, 50)
+    const [list, statistics] = await Promise.all([
+      ontologyApi.traces(props.spaceId, 50),
+      ontologyApi.traceStats(props.spaceId)
+    ])
+    traces.value = list
+    stats.value = statistics
     if (selectedId.value && !traces.value.some((item) => item.id === selectedId.value)) {
       selectedId.value = ''
       detail.value = null
     }
     if (!selectedId.value && traces.value.length) {
-      await openTrace(traces.value[0].id)
+      // 从聊天消息跳转过来时优先选中指定轨迹
+      const target = typeof route.query.trace === 'string' ? route.query.trace : ''
+      const preferred = traces.value.find((item) => item.id === target) || traces.value[0]
+      await openTrace(preferred.id)
     }
   } catch (e) {
     error.value = e instanceof Error ? e.message : '加载推理轨迹失败'
@@ -131,6 +173,21 @@ async function clearAll() {
     selectedId.value = ''
   } catch (e) {
     error.value = e instanceof Error ? e.message : '清空失败'
+  }
+}
+
+async function rate(useful: boolean) {
+  if (!detail.value) {
+    return
+  }
+  const traceId = detail.value.summary.id
+  try {
+    const updated = await ontologyApi.traceFeedback(traceId, { useful })
+    detail.value = { ...detail.value, summary: updated }
+    traces.value = traces.value.map((item) => (item.id === traceId ? updated : item))
+    stats.value = await ontologyApi.traceStats(props.spaceId)
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '提交反馈失败'
   }
 }
 
@@ -341,5 +398,48 @@ function formatTime(value: string) {
   .trace-layout {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+.stat-strip {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.stat-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stat-item strong {
+  font-size: 16px;
+}
+
+.stat-item span {
+  font-size: 11.5px;
+  color: var(--text-subtle);
+}
+
+.seed-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--text-subtle);
+}
+
+.feedback {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
 }
 </style>

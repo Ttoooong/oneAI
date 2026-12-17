@@ -12,4 +12,6 @@ public interface OntologyPackageRepository extends JpaRepository<OntologyPackage
     Optional<OntologyPackageEntity> findByIdAndTenantId(String id, String tenantId);
 
     long countByTenantIdAndSpaceId(String tenantId, String spaceId);
+
+    void deleteByTenantIdAndSpaceId(String tenantId, String spaceId);
 }

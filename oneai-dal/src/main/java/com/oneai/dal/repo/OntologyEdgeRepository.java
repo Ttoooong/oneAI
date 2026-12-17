@@ -4,6 +4,8 @@ import com.oneai.dal.entity.OntologyEdgeEntity;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -18,6 +20,23 @@ import org.springframework.data.repository.query.Param;
 public interface OntologyEdgeRepository extends JpaRepository<OntologyEdgeEntity, String> {
 
     List<OntologyEdgeEntity> findByTenantIdAndSpaceId(String tenantId, String spaceId);
+
+    Page<OntologyEdgeEntity> findByTenantIdAndSpaceId(String tenantId, String spaceId, Pageable pageable);
+
+    Optional<OntologyEdgeEntity> findFirstByTenantIdAndSpaceIdAndRelationTypeIdAndFromIdAndToId(
+            String tenantId, String spaceId, String relationTypeId, String fromId, String toId);
+
+    /** 与某个实例相连的所有关系（出边 + 入边），用于实例详情分页。 */
+    @Query(value = "select e from OntologyEdgeEntity e "
+            + "where e.tenantId = :tenantId and e.spaceId = :spaceId "
+            + "and (e.fromId = :instanceId or e.toId = :instanceId)",
+            countQuery = "select count(e) from OntologyEdgeEntity e "
+                    + "where e.tenantId = :tenantId and e.spaceId = :spaceId "
+                    + "and (e.fromId = :instanceId or e.toId = :instanceId)")
+    Page<OntologyEdgeEntity> pageByInstance(@Param("tenantId") String tenantId,
+                                            @Param("spaceId") String spaceId,
+                                            @Param("instanceId") String instanceId,
+                                            Pageable pageable);
 
     Optional<OntologyEdgeEntity> findByIdAndTenantId(String id, String tenantId);
 

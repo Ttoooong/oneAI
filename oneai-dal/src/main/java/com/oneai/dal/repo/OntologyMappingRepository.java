@@ -12,4 +12,6 @@ public interface OntologyMappingRepository extends JpaRepository<OntologyMapping
     Optional<OntologyMappingEntity> findByIdAndTenantId(String id, String tenantId);
 
     long countByTenantIdAndSpaceId(String tenantId, String spaceId);
+
+    void deleteByTenantIdAndSpaceId(String tenantId, String spaceId);
 }

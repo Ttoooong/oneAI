@@ -18,12 +18,21 @@ export interface AgentTraceStep {
 
 export interface StreamHandlers {
   onCitations?: (citations: unknown[]) => void
+  /** 本体依据：本次回答用到的实体与关系事实。 */
+  onOntology?: (evidence: OntologyEvidence[]) => void
   onStep?: (step: AgentTraceStep) => void
   onToolCall?: (step: AgentTraceStep) => void
   onToolResult?: (step: AgentTraceStep) => void
   onDelta?: (text: string) => void
   onDone?: (data?: Record<string, unknown>) => void
   onError?: (message: string) => void
+}
+
+export interface OntologyEvidence {
+  spaceId: string
+  traceId?: string | null
+  seedTitles: string[]
+  facts: string[]
 }
 
 /**
@@ -120,6 +129,14 @@ function handleFrame(frame: string, handlers: StreamHandlers) {
         handlers.onCitations?.(Array.isArray(parsed) ? parsed : [])
       } catch {
         handlers.onCitations?.([])
+      }
+      break
+    case 'ontology':
+      try {
+        const parsed = JSON.parse(payload)
+        handlers.onOntology?.(Array.isArray(parsed) ? parsed : [])
+      } catch {
+        // 依据解析失败不影响回答展示
       }
       break
     case 'delta':

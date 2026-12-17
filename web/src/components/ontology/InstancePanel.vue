@@ -4,8 +4,8 @@
 
     <header class="panel-head">
       <div>
-        <h2>知识图谱全景</h2>
-        <p>力导向图展示全部对象实例与关系连线；点击节点聚焦邻域，拖动节点可微调布局。</p>
+        <h2>事实地图</h2>
+        <p>有界子图展示最近 200 条事实；列表分页读取，点节点看属性与连接。</p>
       </div>
       <div class="head-actions">
         <select v-model="typeFilter" class="select filter">
@@ -27,12 +27,12 @@
 
     <div class="stat-strip">
       <div class="stat-item">
-        <strong>{{ instances.length }}</strong>
+        <strong>{{ total }}</strong>
         <span>对象实例</span>
       </div>
       <div class="stat-item">
-        <strong>{{ edges.length }}</strong>
-        <span>关系连线</span>
+        <strong>{{ slice.edges.length }}</strong>
+        <span>画布关系</span>
       </div>
       <div class="stat-item">
         <strong>{{ objectTypes.length }}</strong>
@@ -68,6 +68,11 @@
             <span class="inst-sub">{{ item.typeDisplayName }} · {{ item.businessKey }}</span>
           </span>
         </button>
+        <div class="list-pager">
+          <button class="btn btn-sm" :disabled="page === 0" @click="changePage(-1)">上一页</button>
+          <span class="pager-info">{{ page + 1 }} / {{ totalPages }}</span>
+          <button class="btn btn-sm" :disabled="!hasMore" @click="changePage(1)">下一页</button>
+        </div>
       </aside>
 
       <section class="graph-col">
@@ -79,6 +84,10 @@
           @select="selectInstance"
           @clear="clearSelection"
         />
+
+        <div v-if="slice.truncated" class="graph-tip">
+          画布仅展示最近 200 个实例；更多数据请用类型或关键词筛选。
+        </div>
 
         <div v-if="selectedInstance" class="detail-card">
           <header class="detail-head">
@@ -92,6 +101,7 @@
               </div>
             </div>
             <div class="detail-actions">
+              <button class="btn btn-sm" @click="openActionDialog">执行动作</button>
               <button class="btn btn-sm" @click="editInstance = selectedInstance">编辑</button>
               <button class="btn btn-sm btn-danger" @click="removeInstance(selectedInstance)">删除</button>
             </div>
@@ -220,6 +230,56 @@
         </div>
       </div>
     </div>
+    <div v-if="actionDialog" class="modal-mask" @click.self="actionDialog = false">
+      <div class="modal">
+        <h3>执行动作</h3>
+        <div class="field">
+          <label>动作类型</label>
+          <select v-model="actionForm.typeId" class="select" @change="onActionChange">
+            <option value="">请选择</option>
+            <option v-for="type in actionTypes" :key="type.id" :value="type.id">{{ type.displayName }}</option>
+          </select>
+        </div>
+        <div v-if="!actionTypes.length" class="empty-mini">
+          当前空间还没有动作类型，请先在「动作类型」里定义。
+        </div>
+        <div v-for="param in actionParameters" :key="param.apiName" class="field">
+          <label>
+            {{ param.displayName }}
+            <i v-if="param.required" class="req">*</i>
+          </label>
+          <input
+            v-model="actionForm.parameters[param.apiName]"
+            class="input"
+            :placeholder="param.propertyType || 'TEXT'"
+          />
+        </div>
+        <div v-if="actionEffects.length" class="field">
+          <label>将应用的变更</label>
+          <ul class="effect-list">
+            <li v-for="effect in actionEffects" :key="effect.property">
+              {{ effect.property }} ← {{ effect.expression }}
+            </li>
+          </ul>
+        </div>
+        <label v-if="selectedActionType?.actionSpec?.requiresApproval" class="check">
+          <input v-model="actionForm.approved" type="checkbox" />
+          已审批，允许执行
+        </label>
+        <div v-if="actionResult" class="action-result">
+          <strong>执行成功</strong>
+          <ul>
+            <li v-for="change in actionResult.appliedChanges" :key="change">{{ change }}</li>
+          </ul>
+        </div>
+        <div class="modal-actions">
+          <button class="btn" @click="actionDialog = false">关闭</button>
+          <button class="btn btn-primary" :disabled="actionRunning || !actionForm.typeId" @click="runAction">
+            {{ actionRunning ? '执行中…' : '执行' }}
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -227,8 +287,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import {
   ontologyApi,
-  type GraphEdge,
-  type GraphNode,
+  type ActionExecuteResult,
   type GraphSlice,
   type OntologyEdge,
   type OntologyInstance,
@@ -259,7 +318,11 @@ const PALETTE = [
 const props = defineProps<{ spaceId: string }>()
 
 const instances = ref<OntologyInstance[]>([])
-const edges = ref<OntologyEdge[]>([])
+const slice = ref<GraphSlice>({ nodes: [], edges: [], seedIds: [], truncated: false })
+const page = ref(0)
+const pageSize = ref(50)
+const total = ref(0)
+const hasMore = ref(false)
 const objectTypes = ref<OntologyType[]>([])
 const relationTypes = ref<OntologyType[]>([])
 const selectedInstanceId = ref('')
@@ -273,6 +336,11 @@ const legendFocus = ref('')
 const instanceDialog = ref(false)
 const edgeDialog = ref(false)
 const editInstance = ref<OntologyInstance | null>(null)
+const actionDialog = ref(false)
+const actionTypes = ref<OntologyType[]>([])
+const actionForm = ref({ typeId: '', parameters: {} as Record<string, string>, approved: false })
+const actionResult = ref<ActionExecuteResult | null>(null)
+const actionRunning = ref(false)
 
 const instanceForm = ref({
   typeId: '',
@@ -326,73 +394,47 @@ function toggleLegendFocus(apiName: string) {
   legendFocus.value = legendFocus.value === apiName ? '' : apiName
 }
 
+const sliceNodeById = computed(() => {
+  const map = new Map<string, GraphSlice['nodes'][number]>()
+  slice.value.nodes.forEach((node) => map.set(node.id, node))
+  return map
+})
+
+/** 画布用的关系视图：标题从当前子图节点补齐。 */
+const edges = computed<OntologyEdge[]>(() =>
+  slice.value.edges.map((edge) => ({
+    id: edge.id,
+    relationTypeId: edge.relationTypeId,
+    relationApiName: '',
+    relationDisplayName: edge.relationDisplayName,
+    fromId: edge.fromId,
+    fromTitle: sliceNodeById.value.get(edge.fromId)?.title || '',
+    toId: edge.toId,
+    toTitle: sliceNodeById.value.get(edge.toId)?.title || '',
+    properties: {},
+    createdAt: ''
+  }))
+)
+
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
+
 const filteredInstances = computed(() => {
-  const kw = keyword.value.trim().toLowerCase()
-  return instances.value.filter((item) => {
-    if (legendFocus.value && item.typeApiName !== legendFocus.value) {
-      return false
-    }
-    if (typeFilter.value && item.typeId !== typeFilter.value) {
-      return false
-    }
-    if (!kw) {
-      return true
-    }
-    if (item.title.toLowerCase().includes(kw) || item.businessKey.toLowerCase().includes(kw)) {
-      return true
-    }
-    return Object.values(item.properties || {}).some((value) =>
-      String(value ?? '').toLowerCase().includes(kw)
-    )
-  })
+  if (!legendFocus.value) {
+    return instances.value
+  }
+  return instances.value.filter((item) => item.typeApiName === legendFocus.value)
 })
 
 const fullSlice = computed<GraphSlice>(() => {
-  const allowed = legendFocus.value
-    ? new Set(
-        instances.value
-          .filter((item) => item.typeApiName === legendFocus.value)
-          .map((item) => item.id)
-      )
-    : null
-  const nodes: GraphNode[] = (allowed
-    ? instances.value.filter((item) => allowed.has(item.id))
-    : instances.value
-  ).map((item) => ({
-    id: item.id,
-    typeId: item.typeId,
-    typeApiName: item.typeApiName,
-    typeDisplayName: item.typeDisplayName,
-    title: item.title,
-    businessKey: item.businessKey,
-    hop: 0,
-    properties: item.properties
-  }))
+  // 服务端已按类型/关键词裁剪过子图，这里只做客户端图例聚焦
+  const nodes = legendFocus.value
+    ? slice.value.nodes.filter((node) => node.typeApiName === legendFocus.value)
+    : slice.value.nodes
   const nodeIds = new Set(nodes.map((node) => node.id))
-  let graphEdges: GraphEdge[] = edges.value
-    .filter((edge) => nodeIds.has(edge.fromId) && nodeIds.has(edge.toId))
-    .map((edge) => ({
-      id: edge.id,
-      relationTypeId: edge.relationTypeId,
-      relationDisplayName: edge.relationDisplayName,
-      fromId: edge.fromId,
-      toId: edge.toId,
-      forward: true
-    }))
-  // 图谱聚焦到某个类型时，把该类型的所有关系都保留（两端都是同类型时由上面过滤）：这里额外放宽给同类型关系
-  if (legendFocus.value && graphEdges.length === 0) {
-    graphEdges = edges.value
-      .filter((edge) => nodeIds.has(edge.fromId) || nodeIds.has(edge.toId))
-      .map((edge) => ({
-        id: edge.id,
-        relationTypeId: edge.relationTypeId,
-        relationDisplayName: edge.relationDisplayName,
-        fromId: edge.fromId,
-        toId: edge.toId,
-        forward: true
-      }))
-  }
-  return { nodes, edges: graphEdges, seedIds: [], truncated: false }
+  const graphEdges = slice.value.edges.filter(
+    (edge) => nodeIds.has(edge.fromId) && nodeIds.has(edge.toId)
+  )
+  return { nodes, edges: graphEdges, seedIds: slice.value.seedIds, truncated: slice.value.truncated }
 })
 
 const selectedNeighbors = computed(() => {
@@ -445,6 +487,20 @@ function propertyLabel(typeId: string, apiName: string) {
 
 onMounted(load)
 watch(() => props.spaceId, load)
+let keywordTimer: ReturnType<typeof setTimeout> | undefined
+watch(keyword, () => {
+  if (keywordTimer) {
+    clearTimeout(keywordTimer)
+  }
+  keywordTimer = setTimeout(() => {
+    page.value = 0
+    reloadAll().catch(handleError)
+  }, 300)
+})
+watch(typeFilter, () => {
+  page.value = 0
+  reloadAll().catch(handleError)
+})
 
 async function load() {
   if (!props.spaceId) {
@@ -452,16 +508,67 @@ async function load() {
   }
   error.value = ''
   try {
-    objectTypes.value = await ontologyApi.types(props.spaceId, 'OBJECT')
-    relationTypes.value = await ontologyApi.types(props.spaceId, 'RELATION')
-    instances.value = await ontologyApi.instances(props.spaceId)
-    edges.value = await ontologyApi.edges(props.spaceId)
-    if (selectedInstanceId.value && !instances.value.some((item) => item.id === selectedInstanceId.value)) {
-      selectedInstanceId.value = ''
-    }
+    const [objTypes, relTypes] = await Promise.all([
+      ontologyApi.types(props.spaceId, 'OBJECT'),
+      ontologyApi.types(props.spaceId, 'RELATION')
+    ])
+    objectTypes.value = objTypes
+    relationTypes.value = relTypes
+    page.value = 0
+    await reloadAll()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '加载失败'
+    handleError(e)
   }
+}
+
+/** 列表按页取，画布按有界子图取，两者都不再全量加载。 */
+async function reloadAll() {
+  if (!props.spaceId) {
+    return
+  }
+  await Promise.all([loadInstances(), loadSlice()])
+}
+
+async function loadInstances() {
+  if (!props.spaceId) {
+    return
+  }
+  const result = await ontologyApi.instances(props.spaceId, {
+    typeId: typeFilter.value || undefined,
+    keyword: keyword.value.trim() || undefined,
+    page: page.value,
+    size: pageSize.value
+  })
+  instances.value = result.items
+  total.value = result.total
+  hasMore.value = result.hasMore
+  if (selectedInstanceId.value && !result.items.some((item) => item.id === selectedInstanceId.value)) {
+    selectedInstanceId.value = ''
+  }
+}
+
+async function loadSlice() {
+  if (!props.spaceId) {
+    return
+  }
+  slice.value = await ontologyApi.slice(props.spaceId, {
+    typeId: typeFilter.value || undefined,
+    keyword: keyword.value.trim() || undefined,
+    limit: 200
+  })
+}
+
+function changePage(delta: number) {
+  const next = page.value + delta
+  if (next < 0 || next >= totalPages.value) {
+    return
+  }
+  page.value = next
+  loadInstances().catch(handleError)
+}
+
+function handleError(e: unknown) {
+  error.value = e instanceof Error ? e.message : '加载失败'
 }
 
 function selectInstance(id: string) {
@@ -496,7 +603,7 @@ async function createInstance() {
       properties: instanceForm.value.properties
     })
     instanceDialog.value = false
-    await load()
+    await reloadAll()
     selectInstance(created.id)
   } catch (e) {
     error.value = e instanceof Error ? e.message : '创建失败'
@@ -524,7 +631,7 @@ async function createEdge() {
   try {
     await ontologyApi.createEdge(props.spaceId, edgeForm.value)
     edgeDialog.value = false
-    await load()
+    await reloadAll()
   } catch (e) {
     error.value = e instanceof Error ? e.message : '创建关系失败'
   } finally {
@@ -555,7 +662,7 @@ async function saveInstance() {
       properties: editForm.value.properties
     })
     editInstance.value = null
-    await load()
+    await reloadAll()
   } catch (e) {
     error.value = e instanceof Error ? e.message : '保存失败'
   } finally {
@@ -570,9 +677,66 @@ async function removeInstance(item: OntologyInstance) {
   try {
     await ontologyApi.removeInstance(item.id)
     selectedInstanceId.value = ''
-    await load()
+    await reloadAll()
   } catch (e) {
     error.value = e instanceof Error ? e.message : '删除失败'
+  }
+}
+const selectedActionType = computed(
+  () => actionTypes.value.find((type) => type.id === actionForm.value.typeId) || null
+)
+
+const actionParameters = computed<PropertyDef[]>(
+  () => selectedActionType.value?.actionSpec?.parameters || []
+)
+
+const actionEffects = computed(() => selectedActionType.value?.actionSpec?.effects || [])
+
+async function openActionDialog() {
+  if (!props.spaceId || !selectedInstance.value) {
+    return
+  }
+  actionResult.value = null
+  actionForm.value = { typeId: '', parameters: {}, approved: false }
+  actionDialog.value = true
+  try {
+    actionTypes.value = await ontologyApi.types(props.spaceId, 'ACTION')
+    actionForm.value.typeId = actionTypes.value[0]?.id || ''
+  } catch (e) {
+    handleError(e)
+  }
+}
+
+function onActionChange() {
+  actionForm.value.parameters = {}
+  actionForm.value.approved = false
+  actionResult.value = null
+}
+
+async function runAction() {
+  if (!selectedInstance.value || !actionForm.value.typeId) {
+    error.value = '请选择动作'
+    return
+  }
+  actionRunning.value = true
+  error.value = ''
+  try {
+    const parameters: Record<string, unknown> = {}
+    Object.entries(actionForm.value.parameters).forEach(([key, value]) => {
+      if (String(value).trim() !== '') {
+        parameters[key] = value
+      }
+    })
+    actionResult.value = await ontologyApi.executeAction(actionForm.value.typeId, {
+      instanceId: selectedInstance.value.id,
+      parameters,
+      approved: actionForm.value.approved
+    })
+    await reloadAll()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '动作执行失败'
+  } finally {
+    actionRunning.value = false
   }
 }
 </script>
@@ -959,5 +1123,39 @@ async function removeInstance(item: OntologyInstance) {
   .detail-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+.list-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.pager-info {
+  font-size: 12px;
+  color: var(--text-subtle);
+}
+
+.effect-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--text-muted);
+}
+
+.action-result {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+  font-size: 12.5px;
+}
+
+.action-result ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
 }
 </style>

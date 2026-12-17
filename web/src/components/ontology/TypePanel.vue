@@ -78,6 +78,7 @@
         </div>
 
         <footer class="type-foot">
+          <button v-if="type.kind === 'FUNCTION'" class="btn btn-sm" @click="openInvoke(type)">调用</button>
           <button class="btn btn-sm" @click="openEdit(type)">编辑</button>
           <button class="btn btn-sm btn-danger" @click="remove(type)">删除</button>
         </footer>
@@ -185,11 +186,28 @@
           <div class="sub-title">执行规则</div>
           <div class="field">
             <label>校验表达式</label>
-            <input v-model="form.actionSpec.validationExpression" class="input" placeholder="例如 properties.torque > 0" />
+            <input v-model="form.actionSpec.validationExpression" class="input" placeholder="例如 torque > 0" />
+            <p class="field-hint">
+              可引用实例属性、动作参数，以及 LINK(关系apiName[, 目标类型]).属性 做一跳跨关系判断。
+            </p>
           </div>
           <div class="field">
             <label>效果说明</label>
             <textarea v-model="form.actionSpec.effectDescription" class="textarea" rows="2" placeholder="这个动作会对图谱做什么" />
+          </div>
+          <div class="field">
+            <div class="sub-title">
+              属性变更（执行效果）
+              <button class="btn btn-sm" @click="addEffect">添加</button>
+            </div>
+            <div v-if="!form.actionSpec.effects.length" class="hint-block">
+              未配置效果的动作在执行时会报错，请至少添加一条属性赋值。
+            </div>
+            <div v-for="(effect, index) in form.actionSpec.effects" :key="index" class="effect-row">
+              <input v-model="effect.property" class="input" placeholder="属性 apiName" />
+              <input v-model="effect.expression" class="input" placeholder="表达式，例如 torque * 1.1" />
+              <button class="btn btn-sm btn-danger" @click="form.actionSpec.effects.splice(index, 1)">删</button>
+            </div>
           </div>
           <label class="check">
             <input v-model="form.actionSpec.requiresApproval" type="checkbox" />
@@ -329,6 +347,22 @@
         </div>
       </div>
     </div>
+    <div v-if="invokeDialog" class="modal-mask" @click.self="invokeDialog = false">
+      <div class="modal">
+        <h3>调用函数 · {{ invokeTarget?.displayName }}</h3>
+        <div class="field">
+          <label>参数（JSON）</label>
+          <textarea v-model="invokeParams" class="textarea" rows="4" placeholder='{"torque": 120}' />
+        </div>
+        <div v-if="invokeResult" class="hint-block">返回值：{{ invokeResult }}</div>
+        <div class="modal-actions">
+          <button class="btn" @click="invokeDialog = false">关闭</button>
+          <button class="btn btn-primary" :disabled="invoking" @click="runInvoke">
+            {{ invoking ? '调用中…' : '调用' }}
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -369,7 +403,8 @@ const form = ref({
     parameters: [] as PropertyDef[],
     validationExpression: '',
     effectDescription: '',
-    requiresApproval: false
+    requiresApproval: false,
+    effects: [] as { property: string; expression: string }[]
   },
   functionSpec: {
     parameters: [] as PropertyDef[],
@@ -521,7 +556,8 @@ function resetForm() {
       parameters: [],
       validationExpression: '',
       effectDescription: '',
-      requiresApproval: false
+      requiresApproval: false,
+      effects: []
     },
     functionSpec: { parameters: [], returnType: '', body: '' },
     ruleSpec: {
@@ -562,7 +598,8 @@ function openEdit(type: OntologyType) {
       parameters: (type.actionSpec?.parameters || []).map((prop) => ({ ...prop })),
       validationExpression: type.actionSpec?.validationExpression || '',
       effectDescription: type.actionSpec?.effectDescription || '',
-      requiresApproval: type.actionSpec?.requiresApproval ?? false
+      requiresApproval: type.actionSpec?.requiresApproval ?? false,
+      effects: (type.actionSpec?.effects || []).map((effect) => ({ ...effect }))
     },
     functionSpec: {
       parameters: (type.functionSpec?.parameters || []).map((prop) => ({ ...prop })),
@@ -673,6 +710,40 @@ async function remove(type: OntologyType) {
     emit('changed')
   } catch (e) {
     error.value = e instanceof Error ? e.message : '删除失败'
+  }
+}
+
+const invokeDialog = ref(false)
+const invokeTarget = ref<OntologyType | null>(null)
+const invokeParams = ref('{}')
+const invokeResult = ref('')
+const invoking = ref(false)
+
+function addEffect() {
+  form.value.actionSpec.effects.push({ property: '', expression: '' })
+}
+
+function openInvoke(type: OntologyType) {
+  invokeTarget.value = type
+  invokeParams.value = '{}'
+  invokeResult.value = ''
+  invokeDialog.value = true
+}
+
+async function runInvoke() {
+  if (!invokeTarget.value) {
+    return
+  }
+  invoking.value = true
+  error.value = ''
+  try {
+    const params = invokeParams.value.trim() ? JSON.parse(invokeParams.value) : {}
+    const result = await ontologyApi.invokeFunction(invokeTarget.value.id, params)
+    invokeResult.value = `${result.returnType || 'ANY'} = ${JSON.stringify(result.value)}`
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '调用失败'
+  } finally {
+    invoking.value = false
   }
 }
 
@@ -999,5 +1070,16 @@ function cardinalityText(value?: string) {
   color: var(--text-subtle);
   background: var(--surface-muted);
   border-radius: var(--radius-sm);
+}
+.effect-row {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr auto;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.effect-row .input {
+  height: 32px;
+  font-size: 12.5px;
 }
 </style>

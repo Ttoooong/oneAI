@@ -6,12 +6,15 @@ import com.oneai.contract.graph.GraphDtos.RuleEvaluationResponse;
 import com.oneai.contract.graph.GraphDtos.RuleInference;
 import com.oneai.contract.graph.GraphDtos.RuleSpec;
 import com.oneai.contract.graph.GraphDtos.RuleViolation;
+import com.oneai.dal.entity.OntologyEdgeEntity;
 import com.oneai.dal.entity.OntologyInstanceEntity;
 import com.oneai.dal.entity.OntologyTypeEntity;
+import com.oneai.dal.repo.OntologyEdgeRepository;
 import com.oneai.dal.repo.OntologyInstanceRepository;
 import com.oneai.dal.repo.OntologyTypeRepository;
 import com.oneai.graph.model.TypeDefinition;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,13 +42,16 @@ public class OntologyRuleService {
 
     private final OntologyTypeRepository typeRepository;
     private final OntologyInstanceRepository instanceRepository;
+    private final OntologyEdgeRepository edgeRepository;
     private final ObjectMapper objectMapper;
 
     public OntologyRuleService(OntologyTypeRepository typeRepository,
                                OntologyInstanceRepository instanceRepository,
+                               OntologyEdgeRepository edgeRepository,
                                ObjectMapper objectMapper) {
         this.typeRepository = typeRepository;
         this.instanceRepository = instanceRepository;
+        this.edgeRepository = edgeRepository;
         this.objectMapper = objectMapper;
     }
 
@@ -90,7 +96,8 @@ public class OntologyRuleService {
             }
             boolean matched;
             try {
-                matched = RuleExpression.evaluate(condition, values);
+                matched = RuleExpression.evaluate(condition, values,
+                        linkResolver(tenantId, spaceId, instance.getId()));
             } catch (Exception e) {
                 log.debug("规则表达式求值失败 rule={}", type.getApiName(), e);
                 path.add("规则「" + type.getDisplayName() + "」表达式无法求值，已跳过");
@@ -212,8 +219,59 @@ public class OntologyRuleService {
                 violations, inferences, path);
     }
 
-    private Map<String, Object> readProperties(String json) {
-        if (json == null || json.isBlank()) {
+    /**
+     * 一跳关系解析器：{@code LINK(Rel[, Type])} 返回关联实例的属性视图。
+     *
+     * <p>同一次求值内按 (关系, 目标类型) 缓存，避免同一关系被重复查询。</p>
+     */
+    private RuleExpression.LinkResolver linkResolver(String tenantId, String spaceId, String anchorId) {
+        Map<String, List<Object>> cache = new HashMap<>();
+        return (relationApiName, targetTypeApiName) -> cache.computeIfAbsent(
+                relationApiName + "|" + (targetTypeApiName == null ? "" : targetTypeApiName),
+                key -> loadLinked(tenantId, spaceId, anchorId, relationApiName, targetTypeApiName));
+    }
+
+    private List<Object> loadLinked(String tenantId, String spaceId, String anchorId,
+                                    String relationApiName, String targetTypeApiName) {
+        if (anchorId == null || relationApiName == null || relationApiName.isBlank()) {
+            return List.of();
+        }
+        OntologyTypeEntity relation = typeRepository
+                .findByTenantIdAndSpaceIdAndApiName(tenantId, spaceId, relationApiName).orElse(null);
+        if (relation == null || !OntologyTypeService.KIND_RELATION.equals(relation.getKind())) {
+            return List.of();
+        }
+        List<String> targetIds = edgeRepository.findByFromId(tenantId, spaceId, anchorId).stream()
+                .filter(edge -> relation.getId().equals(edge.getRelationTypeId()))
+                .map(OntologyEdgeEntity::getToId)
+                .distinct()
+                .toList();
+        if (targetIds.isEmpty()) {
+            return List.of();
+        }
+        Map<String, OntologyTypeEntity> types = new LinkedHashMap<>();
+        for (OntologyTypeEntity type : typeRepository
+                .findByTenantIdAndSpaceIdOrderByKindAscDisplayNameAsc(tenantId, spaceId)) {
+            types.put(type.getId(), type);
+        }
+        List<Object> result = new ArrayList<>();
+        for (OntologyInstanceEntity target : instanceRepository.findAllById(targetIds)) {
+            OntologyTypeEntity type = types.get(target.getTypeId());
+            if (targetTypeApiName != null && !targetTypeApiName.isBlank()
+                    && (type == null || !targetTypeApiName.equals(type.getApiName()))) {
+                continue;
+            }
+            Map<String, Object> view = new LinkedHashMap<>(readProperties(target.getPropertiesJson()));
+            view.put("id", target.getId());
+            view.put("title", target.getTitle());
+            view.put("businessKey", target.getBusinessKey());
+            view.put("typeApiName", type == null ? "" : type.getApiName());
+            result.add(view);
+        }
+        return result;
+    }
+
+    private Map<String, Object> readProperties(String json) {        if (json == null || json.isBlank()) {
             return Map.of();
         }
         try {

@@ -2,8 +2,8 @@
   <div class="panel-wrap">
     <header class="panel-head">
       <div>
-        <h2>规则推理</h2>
-        <p>选一个实例运行规则引擎：命中的约束会阻止写入，命中的推理会给出业务结论。</p>
+        <h2>规则试验台</h2>
+        <p>挑一个事实运行规则：约束不满足会拦住写入，推理命中会给出业务结论。</p>
       </div>
       <div class="head-actions">
         <button class="btn btn-sm" :disabled="loading" @click="load">刷新</button>
@@ -114,7 +114,8 @@ async function load() {
   error.value = ''
   try {
     rules.value = await ontologyApi.types(props.spaceId, 'RULE')
-    instances.value = await ontologyApi.instances(props.spaceId)
+    const page = await ontologyApi.instances(props.spaceId, { page: 0, size: 200 })
+    instances.value = page.items
   } catch (e) {
     error.value = e instanceof Error ? e.message : '加载失败'
   } finally {

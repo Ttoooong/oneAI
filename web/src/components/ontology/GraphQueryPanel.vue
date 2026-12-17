@@ -2,8 +2,8 @@
   <div class="panel-wrap">
     <header class="panel-head">
       <div>
-        <h2>图谱查询</h2>
-        <p>用自然语言问图，或按语义找实体。生成的 Cypher 会先过只读校验再执行。</p>
+        <h2>问图台</h2>
+        <p>用一句自然语言问图，或按语义找事实。生成的 Cypher 会先过只读校验再执行。</p>
       </div>
       <div class="head-actions">
         <button class="btn btn-sm" :disabled="!spaceId" @click="loadSchema">查看 schema</button>

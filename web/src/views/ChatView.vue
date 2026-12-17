@@ -38,6 +38,29 @@
               <p class="cite-snippet">{{ cite.snippet }}</p>
             </div>
           </div>
+          <div v-if="msg.evidence && msg.evidence.length" class="evidence">
+            <details>
+              <summary>
+                本体依据（{{ evidenceFactCount(msg.evidence) }} 条关系）
+              </summary>
+              <div v-for="(item, index) in msg.evidence" :key="item.traceId || index" class="evidence-item">
+                <div class="evidence-seeds">
+                  种子：{{ item.seedTitles.join('、') || '无' }}
+                  <router-link
+                    v-if="item.traceId"
+                    class="evidence-link"
+                    :to="`/ontology?section=trace&trace=${item.traceId}`"
+                  >
+                    查看推理路径
+                  </router-link>
+                </div>
+                <ul v-if="item.facts.length" class="evidence-facts">
+                  <li v-for="(fact, i) in item.facts" :key="i">{{ fact }}</li>
+                </ul>
+                <div v-else class="evidence-empty">仅命中实体，没有关系事实。</div>
+              </div>
+            </details>
+          </div>
         </div>
 
         <div v-if="streaming" class="msg assistant">
@@ -85,12 +108,13 @@
 import { nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiRequestError, get, getToken, post } from '@/api/client'
-import { streamChat } from '@/api/sse'
+import { streamChat, type OntologyEvidence } from '@/api/sse'
 import { ontologyApi, type OntologySpace } from '@/api/ontology'
 import type { ChatMessage, ChatSession, Citation, KbView } from '@/api/types'
 
 interface LocalMessage extends ChatMessage {
   citations?: Citation[]
+  evidence?: OntologyEvidence[]
 }
 
 const route = useRoute()
@@ -196,6 +220,7 @@ async function send() {
   messages.value = [...messages.value, userMessage]
 
   let citations: Citation[] = []
+  let evidence: OntologyEvidence[] = []
   try {
     await streamChat(
       '/api/v1/chat/completions',
@@ -209,6 +234,9 @@ async function send() {
       {
         onCitations: (payload) => {
           citations = (payload as Citation[]) || []
+        },
+        onOntology: (payload) => {
+          evidence = payload || []
         },
         onDelta: (delta) => {
           pendingText.value += delta
@@ -227,7 +255,8 @@ async function send() {
           role: 'assistant',
           content: pendingText.value,
           createdAt: new Date().toISOString(),
-          citations
+          citations,
+          evidence
         }
       ]
     }
@@ -238,6 +267,10 @@ async function send() {
     pendingText.value = ''
     await loadSessions()
   }
+}
+
+function evidenceFactCount(items: OntologyEvidence[]) {
+  return items.reduce((sum, item) => sum + (item.facts?.length || 0), 0)
 }
 
 function scrollToBottom() {
@@ -487,5 +520,52 @@ function formatTime(value: string) {
     width: 100%;
     max-height: 160px;
   }
+}
+.evidence {
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.evidence summary {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+
+.evidence-item {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+}
+
+.evidence-seeds {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.evidence-link {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--primary-text);
+  text-decoration: none;
+}
+
+.evidence-link:hover {
+  text-decoration: underline;
+}
+
+.evidence-facts {
+  margin: 0;
+  padding-left: 18px;
+  line-height: 1.7;
+}
+
+.evidence-empty {
+  font-size: 12px;
+  color: var(--text-subtle);
 }
 </style>

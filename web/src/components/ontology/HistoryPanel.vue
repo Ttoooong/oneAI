@@ -4,8 +4,8 @@
 
     <header class="panel-head">
       <div>
-        <h2>历史</h2>
-        <p>类型、组、映射、实例的每次写入都留快照，可按目标追溯。</p>
+        <h2>变更轨迹</h2>
+        <p>类型、类型组、实例与关系的每次写入都留快照，可回滚到任意一次变更前。</p>
       </div>
       <button class="btn btn-sm" @click="load">刷新</button>
     </header>
@@ -23,6 +23,9 @@
             <span class="time">{{ formatTime(item.createdAt) }}</span>
           </div>
           <div v-if="summary(item)" class="event-detail">{{ summary(item) }}</div>
+          <div v-if="canRestore(item)" class="event-actions">
+            <button class="btn btn-sm" @click="restore(item)">回滚到此</button>
+          </div>
         </div>
       </div>
     </div>
@@ -50,6 +53,37 @@ async function load() {
     items.value = await ontologyApi.history(props.spaceId, 100)
   } catch (e) {
     error.value = e instanceof Error ? e.message : '加载失败'
+  }
+}
+
+function canRestore(item: OntologyHistory) {
+  const { targetKind, action } = item
+  if (targetKind === 'TYPE') {
+    return action === 'UPDATE' || action === 'DELETE'
+  }
+  if (targetKind === 'INSTANCE') {
+    return action === 'CREATE' || action === 'UPDATE' || action === 'DELETE'
+  }
+  if (targetKind === 'EDGE') {
+    return action === 'CREATE' || action === 'DELETE'
+  }
+  if (targetKind === 'GROUP') {
+    return action === 'UPDATE' || action === 'DELETE'
+  }
+  return false
+}
+
+async function restore(item: OntologyHistory) {
+  if (!window.confirm(`回滚「${item.targetName || item.targetId}」的这次${actionText(item.action)}？`)) {
+    return
+  }
+  error.value = ''
+  try {
+    const result = await ontologyApi.restoreHistory(item.id)
+    window.alert(result.message)
+    await load()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '回滚失败'
   }
 }
 
@@ -220,5 +254,8 @@ function formatTime(value: string) {
   background: var(--surface);
   border: 1px dashed var(--border);
   border-radius: var(--radius);
+}
+.event-actions {
+  margin-top: 6px;
 }
 </style>

@@ -24,8 +24,8 @@
     <div class="two-col">
       <section class="card">
         <header class="card-head">
-          <h3>建模覆盖</h3>
-          <button class="btn btn-sm" @click="emit('navigate', 'object')">去建模</button>
+          <h3>模型骨架</h3>
+          <button class="btn btn-sm" @click="emit('navigate', 'object')">补概念</button>
         </header>
         <div class="rows">
           <div class="row"><span>类型组</span><strong>{{ overview?.groups ?? 0 }}</strong></div>
@@ -40,8 +40,8 @@
 
       <section class="card">
         <header class="card-head">
-          <h3>质量状态</h3>
-          <button class="btn btn-sm" @click="emit('navigate', 'health')">去处理</button>
+          <h3>质量哨兵</h3>
+          <button class="btn btn-sm" @click="emit('navigate', 'health')">去体检</button>
         </header>
         <div class="rows">
           <div class="row">
@@ -59,7 +59,7 @@
 
     <section class="card">
       <header class="card-head">
-        <h3>实例分布</h3>
+        <h3>事实分布</h3>
         <span class="hint">按对象类型的实例数量</span>
       </header>
       <div v-if="!overview?.topTypes?.length" class="empty">还没有实例，先用声明式映射从知识库抽取，或手工录入。</div>
@@ -79,7 +79,7 @@
 
     <section class="card">
       <header class="card-head">
-        <h3>关系分布</h3>
+        <h3>连接分布</h3>
         <span class="hint">按关系类型的连线数量</span>
       </header>
       <div v-if="!overview?.topRelations?.length" class="empty">还没有关系连线。</div>

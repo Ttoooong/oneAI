@@ -26,6 +26,9 @@ oneai:
   graph:
     # 本地无 Neo4j 实例，走关系型邻接表；需要验证 Cypher 时设 ONEAI_GRAPH_ENGINE=neo4j
     engine: ${ONEAI_GRAPH_ENGINE:relational}
+    search:
+      # 本地 H2 没有 FULLTEXT 索引，直接走 LIKE，避免每次启动都触发一次失败重试
+      mode: ${ONEAI_GRAPH_SEARCH_MODE:like}
   kb:
     chunk:
       max-chars: 600

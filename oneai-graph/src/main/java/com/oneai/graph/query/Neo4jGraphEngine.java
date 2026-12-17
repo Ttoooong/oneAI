@@ -195,6 +195,38 @@ public class Neo4jGraphEngine implements GraphQueryEngine, GraphIndexer {
         run("MATCH (:OntologyInstance {id: $id})-[r:REL]->(:OntologyInstance) DELETE r", Map.of("id", instanceId));
     }
 
+    @Override
+    public void deleteSpace(String tenantId, String spaceId) {
+        run("MATCH (n:OntologyInstance) WHERE n.tenantId = $tenantId AND n.spaceId = $spaceId "
+                        + "DETACH DELETE n",
+                Map.of("tenantId", tenantId, "spaceId", spaceId));
+    }
+
+    @Override
+    public long countNodes(String tenantId, String spaceId) {
+        return queryLong("MATCH (n:OntologyInstance) WHERE n.tenantId = $tenantId AND n.spaceId = $spaceId "
+                        + "RETURN count(n) AS c",
+                Map.of("tenantId", tenantId, "spaceId", spaceId));
+    }
+
+    @Override
+    public long countEdges(String tenantId, String spaceId) {
+        return queryLong("MATCH (a:OntologyInstance)-[r:REL]->(b:OntologyInstance) "
+                        + "WHERE a.tenantId = $tenantId AND a.spaceId = $spaceId "
+                        + "AND b.tenantId = $tenantId AND b.spaceId = $spaceId "
+                        + "RETURN count(r) AS c",
+                Map.of("tenantId", tenantId, "spaceId", spaceId));
+    }
+
+    /** 读取单个计数；图库不可用时返回 -1，由上层标记为不一致。 */
+    private long queryLong(String cypher, Map<String, Object> params) {
+        try (Session session = driver.session()) {
+            return session.executeRead(tx -> tx.run(cypher, params).single().get("c").asLong());
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
     private void run(String cypher, Map<String, Object> params) {
         try (Session session = driver.session()) {
             session.executeWrite(tx -> {

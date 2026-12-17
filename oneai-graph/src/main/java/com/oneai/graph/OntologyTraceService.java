@@ -6,16 +6,21 @@ import com.oneai.common.error.ApiException;
 import com.oneai.contract.graph.GraphDtos.GraphSlice;
 import com.oneai.contract.graph.GraphDtos.TraceDetailDto;
 import com.oneai.contract.graph.GraphDtos.TraceDto;
+import com.oneai.contract.graph.GraphDtos.TraceStatsDto;
 import com.oneai.dal.entity.OntologyTraceEntity;
 import com.oneai.dal.repo.OntologyTraceRepository;
 import com.oneai.graph.model.GraphRagContext;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 推理路径追溯：把每次图检索的"当时的依据"落库，回答"这条结论从哪来"。
@@ -33,6 +38,8 @@ public class OntologyTraceService {
     private static final int MAX_TRACES_PER_SPACE = 500;
     private static final int PRUNE_BATCH = 100;
     private static final int MAX_TEXT_CHARS = 20000;
+    private static final int STATS_SAMPLE = 500;
+    private static final int TOP_SEEDS = 5;
 
     private final OntologyTraceRepository traceRepository;
     private final ObjectMapper objectMapper;
@@ -42,10 +49,15 @@ public class OntologyTraceService {
         this.objectMapper = objectMapper;
     }
 
-    public void record(String tenantId, String spaceId, String query, String origin,
-                       GraphRagContext context, long elapsedMs) {
+    /**
+     * 记录一次检索。
+     *
+     * @return 轨迹 ID；未命中或写入失败时返回 null
+     */
+    public String record(String tenantId, String spaceId, String query, String origin,
+                         GraphRagContext context, long elapsedMs) {
         if (context == null || !context.hit()) {
-            return;
+            return null;
         }
         try {
             OntologyTraceEntity entity = new OntologyTraceEntity();
@@ -65,9 +77,29 @@ public class OntologyTraceService {
             entity.setCreatedAt(Instant.now());
             traceRepository.save(entity);
             pruneIfNeeded(tenantId, spaceId);
+            return entity.getId();
         } catch (Exception e) {
             // 追溯失败不影响检索主流程
             log.warn("记录推理轨迹失败 space={}", spaceId, e);
+            return null;
+        }
+    }
+
+    /** 把轨迹挂到助手消息上，聊天回答才能"点开看依据"。 */
+    @Transactional
+    public void attachMessage(String tenantId, List<String> traceIds, String sessionId, String messageId) {
+        if (traceIds == null || traceIds.isEmpty() || messageId == null) {
+            return;
+        }
+        for (String traceId : traceIds) {
+            if (traceId == null || traceId.isBlank()) {
+                continue;
+            }
+            try {
+                traceRepository.attachMessage(tenantId, traceId, sessionId, messageId);
+            } catch (Exception e) {
+                log.debug("关联轨迹与消息失败 trace={}", traceId, e);
+            }
         }
     }
 
@@ -89,6 +121,44 @@ public class OntologyTraceService {
         }, List.of());
         return new TraceDetailDto(toSummary(entity), slice, facts,
                 entity.getText() == null ? "" : entity.getText());
+    }
+
+    /** 记录用户对本次事实的反馈，用于后续评估检索质量。 */
+    @Transactional
+    public TraceDto feedback(String tenantId, String traceId, boolean useful, String comment) {
+        OntologyTraceEntity entity = traceRepository.findByIdAndTenantId(traceId, tenantId)
+                .orElseThrow(() -> ApiException.notFound("推理轨迹不存在"));
+        entity.setUseful(useful);
+        entity.setFeedback(truncate(comment, 512));
+        return toSummary(traceRepository.save(entity));
+    }
+
+    /**
+     * 轻量质量统计：有评价的轨迹占比、好评率、平均事实数与高频种子。
+     */
+    public TraceStatsDto stats(String tenantId, String spaceId) {
+        long total = traceRepository.countByTenantIdAndSpaceId(tenantId, spaceId);
+        long rated = traceRepository.countByTenantIdAndSpaceIdAndUsefulIsNotNull(tenantId, spaceId);
+        long useful = traceRepository.countByTenantIdAndSpaceIdAndUseful(tenantId, spaceId, Boolean.TRUE);
+        double usefulRate = rated == 0 ? 0 : round(useful * 100d / rated);
+
+        List<OntologyTraceEntity> sample = traceRepository
+                .findByTenantIdAndSpaceIdOrderByCreatedAtDesc(tenantId, spaceId,
+                        PageRequest.of(0, STATS_SAMPLE));
+        double avgFacts = sample.stream().mapToInt(OntologyTraceEntity::getFactCount).average().orElse(0);
+        Map<String, Integer> seedCounts = new LinkedHashMap<>();
+        for (OntologyTraceEntity entity : sample) {
+            for (String seed : readJson(entity.getSeedTitlesJson(), new TypeReference<List<String>>() {
+            }, List.of())) {
+                seedCounts.merge(seed, 1, Integer::sum);
+            }
+        }
+        List<String> topSeeds = new ArrayList<>(seedCounts.entrySet().stream()
+                .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
+                .limit(TOP_SEEDS)
+                .map(Map.Entry::getKey)
+                .toList());
+        return new TraceStatsDto(total, rated, useful, usefulRate, round(avgFacts), topSeeds);
     }
 
     public void clear(String tenantId, String spaceId) {
@@ -118,6 +188,9 @@ public class OntologyTraceService {
                 entity.getFactCount(),
                 entity.getOrigin(),
                 entity.getElapsedMs(),
+                entity.getMessageId(),
+                entity.getUseful(),
+                entity.getFeedback(),
                 entity.getCreatedAt());
     }
 
@@ -145,5 +218,9 @@ public class OntologyTraceService {
             return null;
         }
         return value.length() > max ? value.substring(0, max) : value;
+    }
+
+    private double round(double value) {
+        return Math.round(value * 100d) / 100d;
     }
 }

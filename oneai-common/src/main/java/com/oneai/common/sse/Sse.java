@@ -9,6 +9,8 @@ package com.oneai.common.sse;
 public final class Sse {
 
     public static final String EVENT_CITATIONS = "citations";
+    /** 本体依据：本次回答用到的实体与关系事实，附带推理轨迹 ID。 */
+    public static final String EVENT_ONTOLOGY = "ontology";
     public static final String EVENT_STEP = "step";
     public static final String EVENT_TOOL_CALL = "tool_call";
     public static final String EVENT_TOOL_RESULT = "tool_result";

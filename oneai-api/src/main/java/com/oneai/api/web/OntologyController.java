@@ -37,14 +37,28 @@ import com.oneai.contract.graph.GraphDtos.RuleEvaluateRequest;
 import com.oneai.contract.graph.GraphDtos.RuleEvaluationResponse;
 import com.oneai.contract.graph.GraphDtos.TraceDetailDto;
 import com.oneai.contract.graph.GraphDtos.TraceDto;
+import com.oneai.contract.graph.GraphDtos.ActionExecuteRequest;
+import com.oneai.contract.graph.GraphDtos.ActionExecuteResponse;
+import com.oneai.contract.graph.GraphDtos.FunctionInvokeRequest;
+import com.oneai.contract.graph.GraphDtos.FunctionInvokeResponse;
+import com.oneai.contract.graph.GraphDtos.GraphHealthDto;
+import com.oneai.contract.graph.GraphDtos.GraphRebuildResult;
+import com.oneai.contract.graph.GraphDtos.PageResult;
+import com.oneai.contract.graph.GraphDtos.PackageDiffDto;
+import com.oneai.contract.graph.GraphDtos.RestoreResult;
+import com.oneai.contract.graph.GraphDtos.TraceFeedbackRequest;
+import com.oneai.contract.graph.GraphDtos.TraceStatsDto;
 import com.oneai.dal.entity.OntologySpaceEntity;
+import com.oneai.graph.OntologyActionService;
 import com.oneai.graph.OntologyGovernanceService;
+import com.oneai.graph.OntologyGraphAdminService;
 import com.oneai.graph.OntologyGraphService;
 import com.oneai.graph.OntologyGroupService;
 import com.oneai.graph.OntologyHistoryService;
 import com.oneai.graph.OntologyInstanceService;
 import com.oneai.graph.OntologyMappingService;
 import com.oneai.graph.OntologyPackageService;
+import com.oneai.graph.OntologyRestoreService;
 import com.oneai.graph.OntologyRuleService;
 import com.oneai.graph.OntologySpaceService;
 import com.oneai.graph.OntologyTraceService;
@@ -88,6 +102,9 @@ public class OntologyController {
     private final OntologyTraceService traceService;
     private final OntologyRuleService ruleService;
     private final OntologyTransferService transferService;
+    private final OntologyActionService actionService;
+    private final OntologyRestoreService restoreService;
+    private final OntologyGraphAdminService graphAdminService;
 
     public OntologyController(OntologySpaceService spaceService,
                               OntologyTypeService typeService,
@@ -102,7 +119,10 @@ public class OntologyController {
                               Text2CypherService text2CypherService,
                               OntologyTraceService traceService,
                               OntologyRuleService ruleService,
-                              OntologyTransferService transferService) {
+                              OntologyTransferService transferService,
+                              OntologyActionService actionService,
+                              OntologyRestoreService restoreService,
+                              OntologyGraphAdminService graphAdminService) {
         this.spaceService = spaceService;
         this.typeService = typeService;
         this.groupService = groupService;
@@ -117,6 +137,9 @@ public class OntologyController {
         this.traceService = traceService;
         this.ruleService = ruleService;
         this.transferService = transferService;
+        this.actionService = actionService;
+        this.restoreService = restoreService;
+        this.graphAdminService = graphAdminService;
     }
 
     // ---------- 空间 ----------
@@ -239,11 +262,14 @@ public class OntologyController {
     // ---------- 实例 ----------
 
     @GetMapping("/spaces/{spaceId}/instances")
-    public ApiResult<List<InstanceDto>> listInstances(@PathVariable String spaceId,
-                                                      @RequestParam(required = false) String typeId,
-                                                      HttpServletRequest servletRequest) {
+    public ApiResult<PageResult<InstanceDto>> listInstances(@PathVariable String spaceId,
+                                                           @RequestParam(required = false) String typeId,
+                                                           @RequestParam(required = false) String keyword,
+                                                           @RequestParam(required = false, defaultValue = "0") int page,
+                                                           @RequestParam(required = false, defaultValue = "50") int size,
+                                                           HttpServletRequest servletRequest) {
         return ApiResult.ok(RequestIds.of(servletRequest),
-                instanceService.listInstances(AuthContext.tenantId(), spaceId, typeId));
+                instanceService.pageInstances(AuthContext.tenantId(), spaceId, typeId, keyword, page, size));
     }
 
     @PostMapping("/spaces/{spaceId}/instances")
@@ -283,11 +309,13 @@ public class OntologyController {
     // ---------- 关系 ----------
 
     @GetMapping("/spaces/{spaceId}/edges")
-    public ApiResult<List<EdgeDto>> listEdges(@PathVariable String spaceId,
-                                              @RequestParam(required = false) String instanceId,
-                                              HttpServletRequest servletRequest) {
+    public ApiResult<PageResult<EdgeDto>> listEdges(@PathVariable String spaceId,
+                                                    @RequestParam(required = false) String instanceId,
+                                                    @RequestParam(required = false, defaultValue = "0") int page,
+                                                    @RequestParam(required = false, defaultValue = "100") int size,
+                                                    HttpServletRequest servletRequest) {
         return ApiResult.ok(RequestIds.of(servletRequest),
-                instanceService.listEdges(AuthContext.tenantId(), spaceId, instanceId));
+                instanceService.pageEdges(AuthContext.tenantId(), spaceId, instanceId, page, size));
     }
 
     @PostMapping("/spaces/{spaceId}/edges")
@@ -323,6 +351,33 @@ public class OntologyController {
                                         HttpServletRequest servletRequest) {
         return ApiResult.ok(RequestIds.of(servletRequest),
                 graphService.expand(AuthContext.tenantId(), spaceId, request));
+    }
+
+    /**
+     * 画布专用有界子图：限制节点规模，避免一次性把全量实例和边灌进浏览器。
+     */
+    @GetMapping("/spaces/{spaceId}/graph/slice")
+    public ApiResult<GraphSlice> slice(@PathVariable String spaceId,
+                                       @RequestParam(required = false) String typeId,
+                                       @RequestParam(required = false) String keyword,
+                                       @RequestParam(required = false, defaultValue = "200") int limit,
+                                       HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                instanceService.slice(AuthContext.tenantId(), spaceId, typeId, keyword, limit));
+    }
+
+    @GetMapping("/spaces/{spaceId}/graph/health")
+    public ApiResult<GraphHealthDto> graphHealth(@PathVariable String spaceId,
+                                                 HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                graphAdminService.health(AuthContext.tenantId(), spaceId));
+    }
+
+    @PostMapping("/spaces/{spaceId}/graph/rebuild")
+    public ApiResult<GraphRebuildResult> rebuildGraph(@PathVariable String spaceId,
+                                                      HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                graphAdminService.rebuild(AuthContext.tenantId(), spaceId));
     }
 
     @GetMapping("/spaces/{spaceId}/graph/engine")
@@ -415,6 +470,14 @@ public class OntologyController {
                 historyService.list(AuthContext.tenantId(), spaceId, limit));
     }
 
+    /** 回滚到某条历史记录对应的状态。 */
+    @PostMapping("/history/{historyId}/restore")
+    public ApiResult<RestoreResult> restoreHistory(@PathVariable String historyId,
+                                                   HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                restoreService.restore(AuthContext.tenantId(), historyId, AuthContext.userId()));
+    }
+
     // ---------- 定义包 ----------
 
     @GetMapping("/spaces/{spaceId}/packages")
@@ -439,6 +502,26 @@ public class OntologyController {
         String spaceId = packageService.require(tenantId, packageId).getSpaceId();
         return ApiResult.ok(RequestIds.of(servletRequest),
                 packageService.publish(tenantId, spaceId, packageId, AuthContext.userId()));
+    }
+
+    /** 与当前空间比对，发布前先看差异。 */
+    @GetMapping("/packages/{packageId}/diff")
+    public ApiResult<PackageDiffDto> diffPackage(@PathVariable String packageId,
+                                                 HttpServletRequest servletRequest) {
+        String tenantId = AuthContext.tenantId();
+        String spaceId = packageService.require(tenantId, packageId).getSpaceId();
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                packageService.diff(tenantId, spaceId, packageId));
+    }
+
+    /** 回滚到该定义包（只还原模型，不动实例）。 */
+    @PostMapping("/packages/{packageId}/restore")
+    public ApiResult<RestoreResult> restorePackage(@PathVariable String packageId,
+                                                   HttpServletRequest servletRequest) {
+        String tenantId = AuthContext.tenantId();
+        String spaceId = packageService.require(tenantId, packageId).getSpaceId();
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                packageService.restore(tenantId, spaceId, packageId, AuthContext.userId()));
     }
 
     @DeleteMapping("/packages/{packageId}")
@@ -503,6 +586,23 @@ public class OntologyController {
         return ApiResult.ok(RequestIds.of(servletRequest), null);
     }
 
+    /** 记录用户对本次本体依据的评价。 */
+    @PostMapping("/traces/{traceId}/feedback")
+    public ApiResult<TraceDto> feedback(@PathVariable String traceId,
+                                        @Valid @RequestBody TraceFeedbackRequest request,
+                                        HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                traceService.feedback(AuthContext.tenantId(), traceId, request.useful(), request.comment()));
+    }
+
+    /** 检索质量概览：好评率、平均事实数、高频种子。 */
+    @GetMapping("/spaces/{spaceId}/traces/stats")
+    public ApiResult<TraceStatsDto> traceStats(@PathVariable String spaceId,
+                                               HttpServletRequest servletRequest) {
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                traceService.stats(AuthContext.tenantId(), spaceId));
+    }
+
     // ---------- 规则约束与推理 ----------
 
     @PostMapping("/spaces/{spaceId}/rules/evaluate")
@@ -520,6 +620,33 @@ public class OntologyController {
         return ApiResult.ok(RequestIds.of(servletRequest),
                 ruleService.evaluateAction(AuthContext.tenantId(), typeId,
                         properties == null ? Map.of() : properties));
+    }
+
+    /**
+     * 执行动作：校验前置条件 → 计算属性变更 → 写回实例。
+     */
+    @PostMapping("/types/{typeId}/actions/execute")
+    public ApiResult<ActionExecuteResponse> executeAction(@PathVariable String typeId,
+                                                          @Valid @RequestBody ActionExecuteRequest request,
+                                                          HttpServletRequest servletRequest) {
+        String tenantId = AuthContext.tenantId();
+        String spaceId = typeService.require(tenantId, typeId).getSpaceId();
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                actionService.execute(tenantId, spaceId, typeId, request, AuthContext.userId()));
+    }
+
+    /**
+     * 调用函数：无副作用表达式求值。
+     */
+    @PostMapping("/types/{typeId}/functions/invoke")
+    public ApiResult<FunctionInvokeResponse> invokeFunction(@PathVariable String typeId,
+                                                            @RequestBody(required = false) FunctionInvokeRequest request,
+                                                            HttpServletRequest servletRequest) {
+        String tenantId = AuthContext.tenantId();
+        String spaceId = typeService.require(tenantId, typeId).getSpaceId();
+        return ApiResult.ok(RequestIds.of(servletRequest),
+                actionService.invoke(tenantId, spaceId, typeId,
+                        request == null ? new FunctionInvokeRequest(Map.of()) : request));
     }
 
     // ---------- 导入导出 ----------

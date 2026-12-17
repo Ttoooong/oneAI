@@ -91,6 +91,9 @@ oneai:
   graph:
     # relational 走关系型邻接表逐跳遍历；neo4j 走 Cypher 变长路径，需配置实例
     engine: ${ONEAI_GRAPH_ENGINE:relational}
+    search:
+      # auto：优先 MySQL 全文索引，索引缺失时回退 LIKE；like：强制 LIKE；fulltext：同 auto
+      mode: ${ONEAI_GRAPH_SEARCH_MODE:auto}
     neo4j:
       uri: ${ONEAI_NEO4J_URI:bolt://localhost:7687}
       username: ${ONEAI_NEO4J_USERNAME:neo4j}

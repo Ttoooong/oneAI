@@ -139,9 +139,11 @@ public class OntologyGraphService {
                 seedTitles.add(node.title());
             }
         }
-        GraphRagContext context = new GraphRagContext(true, seedTitles, slice, text.toString().trim(), facts);
-        traceService.record(tenantId, spaceId, query, origin, context, System.currentTimeMillis() - begin);
-        return context;
+        GraphRagContext context = new GraphRagContext(true, seedTitles, slice, text.toString().trim(), facts, null);
+        String traceId = traceService.record(tenantId, spaceId, query, origin, context,
+                System.currentTimeMillis() - begin);
+        return traceId == null ? context : new GraphRagContext(true, seedTitles, slice,
+                text.toString().trim(), facts, traceId);
     }
 
     /**

@@ -92,6 +92,9 @@ public class ChatController {
                     }
                 });
                 emitter.send(SseEmitter.event()
+                        .name(com.oneai.common.sse.Sse.EVENT_ONTOLOGY)
+                        .data(preparation.ontologyEvidence(), MediaType.APPLICATION_JSON));
+                emitter.send(SseEmitter.event()
                         .name(com.oneai.common.sse.Sse.EVENT_DONE)
                         .data("{}", MediaType.APPLICATION_JSON));
                 emitter.complete();
