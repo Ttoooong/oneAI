@@ -2,8 +2,11 @@
 <settings xmlns="http://maven.apache.org/SETTINGS/1.2.0"
           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
           xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">
-  <localRepository>T:/coding/AIAgent/.m2repo</localRepository>
-
+  <!--
+    不在这里指定 <localRepository>：写死绝对路径（如 T:/coding/...）
+    会让换机器、换 CI 的开发者直接构建失败。默认用 ~/.m2/repository，
+    需要自定义时用 -Dmaven.repo.local 覆盖即可。
+  -->
   <mirrors>
     <mirror>
       <id>aliyun-public</id>

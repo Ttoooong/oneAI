@@ -8,7 +8,8 @@ services:
       MYSQL_PASSWORD: oneai
     command: --default-authentication-plugin=mysql_native_password --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
     ports:
-      - "3306:3306"
+      # 端口只绑到回环：数据库与管理界面不对外暴露。
+      - "127.0.0.1:3306:3306"
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:
@@ -29,11 +30,41 @@ services:
       ETCD_CONFIG_PATH: /milvus/configs/advanced/etcd.yaml
       COMMON_STORAGETYPE: local
     ports:
-      - "19530:19530"
-      - "9091:9091"
+      - "127.0.0.1:19530:19530"
+      - "127.0.0.1:9091:9091"
     volumes:
       - milvus-data:/var/lib/milvus
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # 应用本体：非 root 运行，JWT 密钥必须由部署方显式提供。
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    environment:
+      ONEAI_DB_URL: jdbc:mysql://mysql:3306/oneai?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false
+      ONEAI_DB_USER: oneai
+      ONEAI_DB_PASSWORD: oneai
+      ONEAI_MILVUS_URL: http://milvus:19530
+      # 缺密钥时直接启动失败，不允许回落到内置默认值。
+      ONEAI_JWT_SECRET: ${ONEAI_JWT_SECRET:?请先设置 ONEAI_JWT_SECRET 环境变量}
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - app-data:/app/data
+    depends_on:
+      mysql:
+        condition: service_healthy
+      milvus:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   mysql-data:
   milvus-data:
+  app-data:

@@ -1,0 +1,26 @@
+# 构建产物与依赖：不进镜像，避免污染构建层与增大体积
+**/target/
+**/node_modules/
+**/dist/
+**/.git/
+**/.idea/
+**/.vscode/
+
+# 运行期数据：本地生成的文件、H2 数据库、日志
+**/data/
+**/logs/
+*.log
+
+# 文档与脚本：不影响运行
+docs/
+scripts/
+*.md
+
+# 本地配置与密钥：绝不能进镜像
+.env
+.env.*
+*.local.yml
+application-local.yml
+
+# 上传目录
+.uploads/

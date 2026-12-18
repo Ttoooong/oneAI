@@ -191,10 +191,12 @@ flowchart LR
 
 ```bash
 cd deploy
+# 应用本体需要 JWT 密钥，缺失时 compose 会直接拒绝启动
+export ONEAI_JWT_SECRET="$(openssl rand -base64 32)"
 docker compose up -d
 ```
 
-默认 MySQL：`localhost:3306/oneai`，账号 `oneai/oneai`；Milvus：`localhost:19530`。
+默认 MySQL：`localhost:3306/oneai`，账号 `oneai/oneai`；Milvus：`localhost:19530`；应用：`localhost:8080`。
 
 ### 2. 配置模型
 

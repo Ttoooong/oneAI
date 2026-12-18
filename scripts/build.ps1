@@ -1,15 +1,18 @@
 $ErrorActionPreference = "Continue"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-$mvn = "T:\coding\AIAgent\.tools\apache-maven-3.9.9\bin\mvn.cmd"
-$outFile = "T:\coding\AIAgent\oneai\mvn-out.txt"
-$errFile = "T:\coding\AIAgent\oneai\mvn-err.txt"
+# 仓库根目录由脚本自身位置推导，不再写死 T:\coding\... 这类绝对路径：
+# 换机器或换目录后该脚本依然可用。
+$root = Split-Path -Parent $PSScriptRoot
+$mvn = "mvn.cmd"
+$outFile = Join-Path $root "mvn-out.txt"
+$errFile = Join-Path $root "mvn-err.txt"
 
 $proc = Start-Process -FilePath $mvn `
-    -ArgumentList "-s", "T:\coding\AIAgent\oneai\.mvn\settings.xml", "-f", "T:\coding\AIAgent\oneai\pom.xml", "-B", "package" `
+    -ArgumentList "-s", (Join-Path $root ".mvn\settings.xml"), "-f", (Join-Path $root "pom.xml"), "-B", "package" `
     -RedirectStandardOutput $outFile `
     -RedirectStandardError $errFile `
-    -WorkingDirectory "T:\coding\AIAgent\oneai" `
+    -WorkingDirectory $root `
     -WindowStyle Hidden `
     -PassThru
 

@@ -33,3 +33,5 @@ application-local.yml
 
 # 本地 Maven 仓库缓存
 .m2repo/
+# Windows 盘符路径的本地仓库残留（如 T:/coding/...）
+T:/
