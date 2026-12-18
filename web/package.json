@@ -10,6 +10,7 @@
     "build:client": "vite build --outDir dist/client",
     "preview": "vite preview",
     "serve": "node server/entry.js",
+    "test": "node test/proxy-streaming.test.mjs",
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
