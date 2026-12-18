@@ -14,10 +14,15 @@ import java.util.regex.Pattern;
  * 网页抓取：把链接转成标题 + 正文文本，用于链接入库。
  *
  * <p>只做去标签与空白清理，不执行页面脚本，避免引入安全风险。
+ *
+ * <p>链接是用户可控输入，抓取前会经 {@link UrlGuard} 校验，阻断指向内网、
+ * 云元数据服务等地址的请求（SSRF）。重定向不自动跟随，避免公开地址
+ * 302 到内网地址绕过校验。
  */
 public final class PageFetcher {
 
     private static final int MAX_BYTES = 2_000_000;
+    private static final int MAX_REDIRECTS = 5;
     private static final Pattern TITLE = Pattern.compile("(?is)<title[^>]*>(.*?)</title>");
     private static final Pattern META_CHARSET =
             Pattern.compile("(?i)<meta[^>]+charset=[\"']?([\\w-]+)");
@@ -29,20 +34,27 @@ public final class PageFetcher {
     }
 
     public static Page fetch(String url) {
-        if (url == null || !url.startsWith("http")) {
-            throw ApiException.validation("请填写以 http 开头的链接");
-        }
+        URI target = UrlGuard.validate(url);
+        HttpClient client = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                // 不自动跟随重定向：每一跳都要重新做地址校验
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
         try {
-            HttpClient client = HttpClient.newBuilder()
-                    .connectTimeout(Duration.ofSeconds(10))
-                    .followRedirects(HttpClient.Redirect.NORMAL)
-                    .build();
-            HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(Duration.ofSeconds(30))
-                    .header("User-Agent", "oneAI-KnowledgeBot/0.1")
-                    .GET()
-                    .build();
-            HttpResponse<byte[]> response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            HttpResponse<byte[]> response = send(client, target);
+            int redirects = 0;
+            while (isRedirect(response.statusCode())) {
+                if (redirects++ >= MAX_REDIRECTS) {
+                    throw ApiException.upstream("网页重定向次数过多");
+                }
+                String location = response.headers().firstValue("Location").orElse(null);
+                if (location == null || location.isBlank()) {
+                    throw ApiException.upstream("网页重定向缺少 Location");
+                }
+                URI next = UrlGuard.validate(target.resolve(location).toString());
+                response = send(client, next);
+                target = next;
+            }
             if (response.statusCode() / 100 != 2) {
                 throw ApiException.upstream("网页返回异常状态：" + response.statusCode());
             }
@@ -72,7 +84,7 @@ public final class PageFetcher {
             if (text.isBlank()) {
                 throw ApiException.validation("网页没有可提取的正文");
             }
-            return new Page(title.isBlank() ? url : title, text);
+            return new Page(title.isBlank() ? target.toString() : title, text);
         } catch (ApiException ex) {
             throw ex;
         } catch (InterruptedException ex) {
@@ -81,6 +93,20 @@ public final class PageFetcher {
         } catch (Exception ex) {
             throw ApiException.upstream("抓取网页失败：" + ex.getMessage());
         }
+    }
+
+    private static HttpResponse<byte[]> send(HttpClient client, URI uri)
+            throws java.io.IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder(uri)
+                .timeout(Duration.ofSeconds(30))
+                .header("User-Agent", "oneAI-KnowledgeBot/0.1")
+                .GET()
+                .build();
+        return client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+    }
+
+    private static boolean isRedirect(int status) {
+        return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
     }
 
     /** 从响应头或 meta 中推断字符集，供后续扩展使用。 */

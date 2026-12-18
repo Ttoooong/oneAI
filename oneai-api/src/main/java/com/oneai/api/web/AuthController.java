@@ -3,6 +3,7 @@ package com.oneai.api.web;
 import com.oneai.account.AccountSecurityService;
 import com.oneai.account.AuthContext;
 import com.oneai.account.AuthService;
+import com.oneai.account.AuthRateLimiter;
 import com.oneai.account.AuthenticatedUser;
 import com.oneai.account.OAuthService;
 import com.oneai.account.WorkspaceService;
@@ -40,30 +41,36 @@ public class AuthController {
     private final AccountSecurityService accountSecurityService;
     private final WorkspaceService workspaceService;
     private final OAuthService oauthService;
+    private final AuthRateLimiter rateLimiter;
 
     public AuthController(AuthService authService, AccountSecurityService accountSecurityService,
-                          WorkspaceService workspaceService, OAuthService oauthService) {
+                          WorkspaceService workspaceService, OAuthService oauthService,
+                          AuthRateLimiter rateLimiter) {
         this.authService = authService;
         this.accountSecurityService = accountSecurityService;
         this.workspaceService = workspaceService;
         this.oauthService = oauthService;
+        this.rateLimiter = rateLimiter;
     }
 
     @PostMapping("/api/v1/auth/register")
     public ApiResult<AuthView> register(@Valid @RequestBody RegisterRequest request,
                                         HttpServletRequest servletRequest) {
+        rateLimiter.checkIp(clientIp(servletRequest));
         return ApiResult.ok(RequestIds.of(servletRequest), authService.register(request));
     }
 
     @PostMapping("/api/v1/auth/login")
     public ApiResult<AuthView> login(@Valid @RequestBody LoginRequest request,
                                      HttpServletRequest servletRequest) {
+        rateLimiter.checkIp(clientIp(servletRequest));
         return ApiResult.ok(RequestIds.of(servletRequest), authService.login(request));
     }
 
     @PostMapping("/api/v1/auth/forgot-password")
     public ApiResult<MessageView> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request,
                                                  HttpServletRequest servletRequest) {
+        rateLimiter.checkIp(clientIp(servletRequest));
         accountSecurityService.requestPasswordReset(request.email());
         return ApiResult.ok(RequestIds.of(servletRequest),
                 new MessageView("如果该邮箱存在，重置链接已发送，请注意查收"));
@@ -114,5 +121,18 @@ public class AuthController {
         AuthenticatedUser principal = AuthContext.current();
         return ApiResult.ok(RequestIds.of(servletRequest),
                 authService.me(principal.userId(), principal.tenantId()));
+    }
+
+    /**
+     * 取客户端 IP 用于限流。
+     *
+     * <p>用 {@code getRemoteAddr()}（TCP 对端）而不是 {@code X-Forwarded-For}：
+     * 后者由客户端自行填写，直接拿来限流等于让攻击者随便换一个头就能绕过。
+     * 反向代理场景下所有请求会共用代理 IP 的额度，这是偏保守的失败方式；
+     * 真正的撞库防护由按账号计数的维度承担。
+     */
+    private static String clientIp(HttpServletRequest request) {
+        String address = request.getRemoteAddr();
+        return address == null || address.isBlank() ? "unknown" : address;
     }
 }

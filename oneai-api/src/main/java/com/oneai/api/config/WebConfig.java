@@ -5,11 +5,14 @@ import com.oneai.account.ApiKeyService;
 import com.oneai.account.JwtService;
 import com.oneai.api.security.AuthFilter;
 import com.oneai.common.web.RequestIdFilter;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.Executor;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -58,17 +61,52 @@ public class WebConfig {
                 });
     }
 
+    /**
+     * 跨域配置。
+     *
+     * <p>只允许平台自己的前端来源。之前用 {@code allowedOriginPatterns("*")}，
+     * 任何站点都能带上 Authorization 头调用接口；虽然读不到响应，
+     * 但仍会放大未授权访问面。
+     */
     @Bean
-    public WebMvcConfigurer corsConfigurer() {
+    public WebMvcConfigurer corsConfigurer(
+            @Value("${oneai.web.base-url:http://localhost:5173}") String baseUrl,
+            @Value("${oneai.web.allowed-origins:}") String extraOrigins) {
+        List<String> origins = new ArrayList<>();
+        addOrigin(origins, baseUrl);
+        for (String origin : extraOrigins.split(",")) {
+            addOrigin(origins, origin);
+        }
         return new WebMvcConfigurer() {
             @Override
             public void addCorsMappings(CorsRegistry registry) {
+                if (origins.isEmpty()) {
+                    return;
+                }
                 registry.addMapping("/api/**")
-                        .allowedOriginPatterns("*")
+                        .allowedOrigins(origins.toArray(new String[0]))
                         .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
-                        .allowedHeaders("*")
-                        .exposedHeaders("X-Request-Id");
+                        .allowedHeaders("Authorization", "Content-Type", "X-Request-Id")
+                        .exposedHeaders("X-Request-Id")
+                        .allowCredentials(false)
+                        .maxAge(3600);
             }
         };
+    }
+
+    /** 收集合法来源；忽略空值与通配符。 */
+    private static void addOrigin(List<String> origins, String value) {
+        if (value == null || value.isBlank()) {
+            return;
+        }
+        for (String origin : value.split(",")) {
+            String trimmed = origin.strip();
+            if (trimmed.isEmpty() || "*".equals(trimmed)) {
+                continue;
+            }
+            if (!origins.contains(trimmed)) {
+                origins.add(trimmed);
+            }
+        }
     }
 }

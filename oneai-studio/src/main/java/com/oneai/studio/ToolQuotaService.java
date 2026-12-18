@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -54,6 +55,26 @@ public class ToolQuotaService {
             }
             queue.addLast(now);
         }
+    }
+
+    /**
+     * 清理窗口期已过的记录。
+     *
+     * <p>{@link #hits} 的键来自请求里的工具名，若不清理，攻击者用大量不同的
+     * 工具名就能让这张表无限增长。这里定期把超过一个窗口期的键删掉。
+     */
+    @Scheduled(fixedDelay = 120_000L, initialDelay = 120_000L)
+    public void evictExpired() {
+        long now = System.nanoTime();
+        hits.entrySet().removeIf(entry -> {
+            Deque<Long> queue = entry.getValue();
+            synchronized (queue) {
+                while (!queue.isEmpty() && now - queue.peekFirst() > WINDOW_NANOS) {
+                    queue.removeFirst();
+                }
+                return queue.isEmpty();
+            }
+        });
     }
 
     @Transactional(readOnly = true)

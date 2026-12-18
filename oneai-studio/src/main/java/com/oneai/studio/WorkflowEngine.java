@@ -35,17 +35,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import javax.script.Bindings;
-import javax.script.ScriptEngine;
 import com.oneai.ai.agent.AgentResult;
 import com.oneai.ai.agent.ReActEngine;
 import com.oneai.ai.agent.ToolSpec;
@@ -81,6 +74,7 @@ public class WorkflowEngine {
 
     private static final int MAX_STEPS = 200;
     private static final int NODE_TIMEOUT_SECONDS = 60;
+    private static final int CODE_TIMEOUT_SECONDS = 5;
     private static final int MAX_HTTP_CHARS = 4000;
     private static final int MAX_TEXT_CHARS = 20000;
     private static final Pattern VARIABLE = Pattern.compile("\\{\\{\\s*([A-Za-z0-9_.\\-]+)\\s*}}");
@@ -95,7 +89,7 @@ public class WorkflowEngine {
     private final ObjectStorage objectStorage;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
-    private final ExecutorService codeExecutor;
+    private final JsSandbox codeSandbox;
     private final ToolRegistry toolRegistry;
     private final ObjectProvider<ReActEngine> reActEngineProvider;
     private final AgentRunService agentRunService;
@@ -135,12 +129,7 @@ public class WorkflowEngine {
         this.graphVectorService = graphVectorService;
         this.text2CypherService = text2CypherService;
         this.httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
-        AtomicInteger counter = new AtomicInteger();
-        this.codeExecutor = Executors.newCachedThreadPool(runnable -> {
-            Thread thread = new Thread(runnable, "workflow-code-" + counter.incrementAndGet());
-            thread.setDaemon(true);
-            return thread;
-        });
+        this.codeSandbox = new JsSandbox(CODE_TIMEOUT_SECONDS * 1000L, MAX_TEXT_CHARS);
     }
 
     public WorkflowRunView run(String tenantId, String appId, String input) {
@@ -211,17 +200,31 @@ public class WorkflowEngine {
 
         try {
             while (!queue.isEmpty()) {
-                if (++guard > MAX_STEPS) {
-                    throw ApiException.validation("工作流执行步数超过上限，请检查是否存在环");
-                }
                 String nodeId = queue.poll();
                 WorkflowNode node = nodeById.get(nodeId);
                 if (node == null || !executed.add(nodeId) || "COMMENT".equalsIgnoreCase(node.type())) {
                     continue;
                 }
+                // 步数上限只统计真正执行的节点：
+                // 之前对每次出队都计数，注释节点和重复边会白白消耗额度，
+                // 正常的工作流也可能被误判成「存在环」。
+                if (++guard > MAX_STEPS) {
+                    throw ApiException.validation("工作流执行步数超过上限，请检查是否存在环");
+                }
                 long nodeBegin = System.currentTimeMillis();
                 String nodeInput = describeInput(node, vars, runInput);
-                NodeResult result = executeNode(node, vars, runInput, tenantId, appId, config, depth);
+                NodeResult result;
+                try {
+                    result = executeNode(node, vars, runInput, tenantId, appId, config, depth);
+                } catch (RuntimeException ex) {
+                    // 失败的节点也要留痕：否则运行记录里只剩成功节点，
+                    // 用户无法从步骤列表看出是哪个节点出的问题。
+                    int cost = (int) (System.currentTimeMillis() - nodeBegin);
+                    String message = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
+                    steps.add(new WorkflowStepView(node.id(), node.name(), node.type(), "FAILED",
+                            truncate(nodeInput, 600), truncate(message, 4000), cost));
+                    throw ex;
+                }
                 int cost = (int) (System.currentTimeMillis() - nodeBegin);
                 steps.add(new WorkflowStepView(node.id(), node.name(), node.type(), "SUCCESS",
                         truncate(nodeInput, 600), truncate(result.output(), 4000), cost));
@@ -644,7 +647,9 @@ public class WorkflowEngine {
                     .findFirst()
                     .orElse(str(categories.get(0).get("id")));
         }
-        return NodeResult.branch(answer.isBlank() ? matched : answer, matched);
+        // 输出统一为匹配到的类别 ID：模型原始回答可能是「类别 ID 是 A」这类自然语言，
+        // 直接当成输出会让下游节点拿到一段散文而不是类别。
+        return NodeResult.branch(matched, matched);
     }
 
     private NodeResult runExtract(Map<String, Object> cfg, Map<String, String> vars, String input) {
@@ -760,6 +765,8 @@ public class WorkflowEngine {
             return NodeResult.of(input);
         }
         // 分支之间互不依赖，用并行流同时执行，缩短整体耗时。
+        // 单个分支失败不应拖垮其余分支：并行流里任一分支抛异常，
+        // 整个 toList() 都会失败，已经成功的结果也拿不到。
         List<String> outputs = branches.parallelStream()
                 .map(branch -> {
                     String prompt = render(str(branch.get("prompt")), vars);
@@ -767,11 +774,23 @@ public class WorkflowEngine {
                         prompt = input;
                     }
                     String system = render(str(branch.get("systemPrompt")), vars);
-                    return complete(system, prompt);
+                    try {
+                        return complete(system, prompt);
+                    } catch (RuntimeException ex) {
+                        String message = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
+                        log.warn("并行分支执行失败：{}", message);
+                        return "（分支执行失败：" + message + "）";
+                    }
                 })
                 .toList();
         String merged = String.join("\n\n", outputs);
-        return NodeResult.withVars(merged, Map.of("count", String.valueOf(outputs.size())));
+        // 每个分支的输出单独导出，下游节点可以分别引用
+        Map<String, String> branchVars = new LinkedHashMap<>();
+        for (int i = 0; i < outputs.size(); i++) {
+            branchVars.put("branch" + i, outputs.get(i));
+        }
+        branchVars.put("count", String.valueOf(outputs.size()));
+        return NodeResult.withVars(merged, branchVars);
     }
 
     private NodeResult runVariableUpdate(Map<String, Object> cfg, Map<String, String> vars) {
@@ -887,39 +906,38 @@ public class WorkflowEngine {
     }
 
     /**
-     * 代码运行：在受限沙箱里执行 ES5 脚本，脚本需要用 return 返回结果。
-     * 沙箱禁止访问任意 Java 类，并限制执行时长。
+     * 代码运行：在受限沙箱里执行脚本，脚本需要用 return 返回结果。
+     * 沙箱禁止访问任意 Java 类与文件系统，并硬限制执行时长。
      */
     private NodeResult runCode(Map<String, Object> cfg, Map<String, String> vars, String input) {
         String code = text(cfg, "code", "").strip();
         if (code.isBlank()) {
             return NodeResult.of(input);
         }
-        Map<String, Object> scope = new HashMap<>(vars);
+        Map<String, String> scope = new LinkedHashMap<>(vars);
         scope.put("input", input);
-        try {
-            Class<?> factoryClass = Class.forName("org.openjdk.nashorn.api.scripting.NashornScriptEngineFactory");
-            Object factory = factoryClass.getDeclaredConstructor().newInstance();
-            ScriptEngine engine = (ScriptEngine) factoryClass
-                    .getMethod("getScriptEngine", Class.forName("org.openjdk.nashorn.api.scripting.ClassFilter"))
-                    .invoke(factory, java.lang.reflect.Proxy.newProxyInstance(
-                            factoryClass.getClassLoader(),
-                            new Class<?>[]{Class.forName("org.openjdk.nashorn.api.scripting.ClassFilter")},
-                            (proxy, method, args) -> false));
-            Bindings bindings = engine.createBindings();
-            bindings.put("input", input);
-            bindings.put("vars", scope);
-            bindings.put("varsJson", objectMapper.writeValueAsString(scope));
-            Future<Object> future = codeExecutor.submit(() -> engine.eval("(function(){\n" + code + "\n})()", bindings));
-            Object result = future.get(5, TimeUnit.SECONDS);
-            return NodeResult.of(result == null ? "" : truncate(String.valueOf(result), MAX_TEXT_CHARS));
-        } catch (ClassNotFoundException ex) {
-            throw ApiException.upstream("当前环境未启用代码运行能力");
-        } catch (Exception ex) {
-            if (ex instanceof ApiException apiException) {
-                throw apiException;
+        Map<String, String> globals = new LinkedHashMap<>();
+        globals.put("input", input);
+        globals.put("varsJson", safeJson(scope));
+        // 以逐个顶层变量名暴露，便于脚本直接引用
+        scope.forEach((key, value) -> {
+            if (key.matches("[A-Za-z_$][A-Za-z0-9_$]*")) {
+                globals.put(key, value);
             }
-            throw ApiException.validation("代码执行失败：" + ex.getMessage());
+        });
+        JsSandbox.Result result = codeSandbox.evaluate(code, globals);
+        if (result.timedOut()) {
+            throw ApiException.upstream("代码执行超时（" + CODE_TIMEOUT_SECONDS + " 秒）");
+        }
+        return NodeResult.of(result.output());
+    }
+
+    private String safeJson(Map<String, String> scope) {
+        try {
+            return objectMapper.writeValueAsString(scope);
+        } catch (Exception ex) {
+            log.warn("代码节点变量序列化失败", ex);
+            return "{}";
         }
     }
 

@@ -169,7 +169,7 @@ flowchart LR
 
 - **多租户隔离**：所有业务表带 `tenant_id`；向量检索强制携带租户过滤；跨租户访问统一返回 404
 - **SSE 事件协议**：`citations` → `delta` → `done` / `error`，流式生成不占用数据库事务
-- **代码节点沙箱**：Nashorn ES5 执行，`ClassFilter` 拒绝一切 Java 类访问，5 秒超时与输出截断
+- **代码节点沙箱**：基于 GraalJS，关闭全部 Java 访问与文件 IO，移除 `load` / `eval`，5 秒超时用 `Context.close(true)` 硬中断（超时脚本会被真正终止，不会残留占用 CPU 的线程）
 - **知识图谱引擎**：关系型存储 + 两跳切片展开，内置缺口分析（对象无实例、关系无边）与健康度检查
 - **MCP 标准协议**：支持标准 `initialize` 握手、`Mcp-Session-Id` 会话、JSON 与 SSE 两种响应解析，带健康检查与连续失败降级
 - **Agent ReAct 编排**：多步推理与工具调用（MCP / 内置 / 插件），每步轨迹落库可回放与审计
@@ -273,7 +273,12 @@ powershell -ExecutionPolicy Bypass -File scripts\launch.ps1
 | `oneai.vector.milvus.collection` | `oneai_chunk_vectors_v2` | 集合名（切换模型维度时需同步更换） |
 | `oneai.vector.milvus.dimension` | `1536` | 必须与向量模型维度一致 |
 | `oneai.storage.type` / `root` | `local` / `./data/files` | 对象存储配置 |
-| `oneai.kb.chunk.max-chars` | `600` | 默认分块大小 |
+| `oneai.kb.chunk.max-chars` | `600` | 默认分块大小（按库配置可覆盖） |
+| `oneai.security.jwt-secret` | 无默认值 | **必须通过 `ONEAI_JWT_SECRET` 注入**；仓库内的占位密钥会被拒绝启动 |
+| `oneai.web.base-url` | `http://localhost:5173` | 前端地址，同时作为默认的 CORS 允许来源 |
+| `oneai.web.allowed-origins` | 空 | 额外的 CORS 允许来源（逗号分隔） |
+| `oneai.auth.rate-limit.account-failures` | `5` | 单账号连续登录失败上限 |
+| `oneai.auth.rate-limit.ip-requests` | `20` | 单 IP 每分钟认证请求上限 |
 
 常用环境变量：`ONEAI_DB_URL`、`ONEAI_DB_USER`、`ONEAI_DB_PASSWORD`、`ONEAI_MILVUS_URL`、`ONEAI_ANTHROPIC_API_KEY`、`ONEAI_MINIMAX_API_KEY`、`ONEAI_AI_PROXY_HOST`、`ONEAI_AI_PROXY_PORT`、`ONEAI_JWT_SECRET`。
 

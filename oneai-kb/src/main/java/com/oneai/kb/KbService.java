@@ -378,7 +378,9 @@ public class KbService {
             case "CHAR" -> splitByChar(content, chunkSize);
             case "PARAGRAPH" -> splitByParagraph(content, delimiter, chunkSize);
             case "AI" -> splitByAi(content, chunkSize);
-            default -> textChunker.split(content);
+            // SIZE 模式同样要走按库配置的块大小与重叠量，
+            // 不能退回全局默认值 —— 否则用户在界面上改分块参数不会有任何效果。
+            default -> textChunker.split(content, chunkSize, overlap);
         };
         if (base.isEmpty()) {
             return base;
@@ -389,10 +391,6 @@ public class KbService {
             if (!trimmed.isEmpty()) {
                 merged.add(trimmed);
             }
-        }
-        if (overlap > 0 && merged.size() > 1 && "SIZE".equals(mode)) {
-            // 固定长度模式才做重叠，其他模式按语义边界切分，重叠会破坏结构
-            return merged;
         }
         return merged;
     }

@@ -181,18 +181,30 @@ public class Neo4jGraphEngine implements GraphQueryEngine, GraphIndexer {
 
     @Override
     public void deleteInstance(String tenantId, String spaceId, String instanceId) {
-        run("MATCH (n:OntologyInstance {id: $id}) DETACH DELETE n", Map.of("id", instanceId));
+        // 必须带上租户与空间条件：否则删除的是全库中同 id 的节点
+        run("MATCH (n:OntologyInstance {id: $id}) "
+                        + "WHERE n.tenantId = $tenantId AND n.spaceId = $spaceId "
+                        + "DETACH DELETE n",
+                Map.of("id", instanceId, "tenantId", tenantId, "spaceId", spaceId));
     }
 
     @Override
     public void deleteEdgesOfType(String tenantId, String spaceId, String relationTypeId) {
-        run("MATCH (:OntologyInstance)-[r:REL {relationTypeId: $relationTypeId}]->(:OntologyInstance) DELETE r",
-                Map.of("relationTypeId", relationTypeId));
+        // 两端都限定租户与空间，避免删掉其他租户同类型的关系
+        run("MATCH (a:OntologyInstance)-[r:REL {relationTypeId: $relationTypeId}]->(b:OntologyInstance) "
+                        + "WHERE a.tenantId = $tenantId AND a.spaceId = $spaceId "
+                        + "AND b.tenantId = $tenantId AND b.spaceId = $spaceId "
+                        + "DELETE r",
+                Map.of("relationTypeId", relationTypeId, "tenantId", tenantId, "spaceId", spaceId));
     }
 
     @Override
     public void deleteEdgesOfInstance(String tenantId, String spaceId, String instanceId) {
-        run("MATCH (:OntologyInstance {id: $id})-[r:REL]->(:OntologyInstance) DELETE r", Map.of("id", instanceId));
+        run("MATCH (a:OntologyInstance {id: $id})-[r:REL]->(b:OntologyInstance) "
+                        + "WHERE a.tenantId = $tenantId AND a.spaceId = $spaceId "
+                        + "AND b.tenantId = $tenantId AND b.spaceId = $spaceId "
+                        + "DELETE r",
+                Map.of("id", instanceId, "tenantId", tenantId, "spaceId", spaceId));
     }
 
     @Override

@@ -40,6 +40,7 @@ public class OAuthService {
 
     public OAuthUrlView authorizeUrl(String providerName) {
         OAuthProvider provider = require(providerName);
+        evictExpiredStates();
         String state = randomState();
         states.put(state, Instant.now());
         return new OAuthUrlView(provider.authorizeUrl(state), state);
@@ -50,7 +51,23 @@ public class OAuthService {
         validateState(state);
         OAuthUser user = provider.fetchUser(code);
         String email = user.email().strip().toLowerCase(Locale.ROOT);
+        if (email.isBlank()) {
+            // 拿不到可信邮箱时不能继续：否则第三方账号可能登录到别人的本地账号
+            throw ApiException.validation("第三方账号未提供可用的已验证邮箱，请先在第三方平台验证邮箱");
+        }
         return authService.oauthLogin(email, user.displayName());
+    }
+
+    /**
+     * 清理过期的 state。
+     *
+     * <p>{@link #states} 只在回调时被移除，若用户发起授权后没有回调，
+     * 记录就会一直留着。未鉴权的授权地址接口可以被反复调用，
+     * 没有这道清理会让这张表无限增长。
+     */
+    private void evictExpiredStates() {
+        Instant now = Instant.now();
+        states.entrySet().removeIf(entry -> entry.getValue().plus(STATE_TTL).isBefore(now));
     }
 
     private void validateState(String state) {

@@ -15,6 +15,11 @@ spring:
 oneai:
   security:
     jwt-secret: test-only-secret-for-oneai-unit-tests-32bytes
+  auth:
+    rate-limit:
+      # 集成测试会从同一个 IP 连续注册多个账号，放宽阈值避免误伤
+      account-failures: 100
+      ip-requests: 1000
   ai:
     provider: fake
     fake:

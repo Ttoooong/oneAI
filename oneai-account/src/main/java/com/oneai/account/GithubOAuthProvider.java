@@ -106,6 +106,12 @@ public class GithubOAuthProvider implements OAuthProvider {
         }
     }
 
+    /**
+     * 取 GitHub 账号的主邮箱。
+     *
+     * <p>只接受 GitHub 标记为 primary 且 verified 的邮箱。若回退到未验证邮箱，
+     * 攻击者可以注册一个带未验证邮箱的 GitHub 账号，冒用他人邮箱登录本平台。
+     */
     private String primaryEmail(String accessToken) {
         List<Map<String, Object>> emails = get(EMAILS, accessToken, List.class);
         for (Map<String, Object> item : emails) {
@@ -113,7 +119,13 @@ public class GithubOAuthProvider implements OAuthProvider {
                 return String.valueOf(item.get("email"));
             }
         }
-        return emails.isEmpty() ? "" : String.valueOf(emails.get(0).get("email"));
+        // 没有主邮箱时，退而取任意一个已验证邮箱
+        for (Map<String, Object> item : emails) {
+            if (Boolean.TRUE.equals(item.get("verified"))) {
+                return String.valueOf(item.get("email"));
+            }
+        }
+        return "";
     }
 
     private <T> T get(String url, String accessToken, Class<T> type) {

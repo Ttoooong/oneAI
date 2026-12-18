@@ -38,6 +38,8 @@ oneai:
     jwt-ttl-hours: ${ONEAI_JWT_TTL_HOURS:72}
   web:
     base-url: ${ONEAI_WEB_BASE_URL:http://localhost:5173}
+    # 额外允许的前端来源（逗号分隔）。默认只允许 base-url 指向的前端。
+    allowed-origins: ${ONEAI_WEB_ALLOWED_ORIGINS:}
   quota:
     monthly-tokens: ${ONEAI_QUOTA_MONTHLY_TOKENS:2000000}
     monthly-requests: ${ONEAI_QUOTA_MONTHLY_REQUESTS:50000}
@@ -111,10 +113,16 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics,prometheus
+        # 只暴露健康检查；metrics/prometheus 需要内网监控采集时再按需打开
+        include: health,info
   endpoint:
     health:
-      show-details: always
+      # 未接入 Spring Security 时 when-authorized 等同 never，不会泄露内部组件细节
+      show-details: never
+      show-components: never
+      # 供容器编排探活使用：/actuator/health/liveness 与 /readiness
+      probes:
+        enabled: true
   health:
     # 引入 neo4j 驱动后 Spring Boot 会自动注册图库健康检查；未启用 Neo4j 引擎时
     # 该检查必然 DOWN，连带整个 /actuator/health 返回 503，因此默认关闭。

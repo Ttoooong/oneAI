@@ -188,9 +188,8 @@ public class SkillService {
         usage.setCreatedAt(Instant.now());
         usageRepository.save(usage);
 
-        skill.setUsageCount(skill.getUsageCount() + 1);
-        skill.setUpdatedAt(Instant.now());
-        skillRepository.save(skill);
+        // 原子自增，避免并发调用时计数互相覆盖
+        skillRepository.incrementUsageCount(skill.getId(), Instant.now());
 
         return new RunSkillResponse(content, promptTokens, completionTokens);
     }

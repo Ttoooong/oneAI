@@ -27,18 +27,28 @@ public class McpClient {
 
     private static final String PROTOCOL_VERSION = "2024-11-05";
 
+    /**
+     * 共享的 HTTP 客户端。
+     *
+     * <p>{@code HttpClient} 自带选择器线程与连接池，每次调用都新建一个会造成
+     * 线程与连接反复创建销毁，TLS 握手也无法复用。
+     */
+    private static final HttpClient SHARED_HTTP_CLIENT = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(10))
+            .build();
+
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
     private final String endpoint;
     private final Map<String, String> headers;
     private final AtomicInteger ids = new AtomicInteger();
-    private String sessionId;
+    private volatile String sessionId;
 
     public McpClient(ObjectMapper objectMapper, String endpoint, Map<String, String> headers) {
         this.objectMapper = objectMapper;
         this.endpoint = endpoint;
         this.headers = headers == null ? Map.of() : headers;
-        this.httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+        this.httpClient = SHARED_HTTP_CLIENT;
     }
 
     public List<McpToolView> listTools() {

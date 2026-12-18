@@ -25,23 +25,42 @@ public class TextChunker {
     }
 
     public List<String> split(String text) {
+        return split(text, maxChars, overlapChars);
+    }
+
+    /**
+     * 用给定的块大小与重叠量切分。
+     *
+     * <p>知识库可以按库配置分块参数，不能只吃全局默认值。
+     */
+    public List<String> split(String text, int size, int overlap) {
         if (text == null) {
             return List.of();
         }
+        if (size < 50) {
+            throw new IllegalArgumentException("maxChars must be >= 50");
+        }
+        if (overlap < 0 || overlap >= size) {
+            throw new IllegalArgumentException("overlapChars must be in [0, maxChars)");
+        }
         String normalized = text.replace("\r\n", "\n").replace('\r', '\n').strip();
         List<String> chunks = new ArrayList<>();
+        String lastChunk = null;
         int start = 0;
         while (start < normalized.length()) {
-            int hardEnd = Math.min(normalized.length(), start + maxChars);
+            int hardEnd = Math.min(normalized.length(), start + size);
             int end = pickCutPoint(normalized, start, hardEnd);
             String chunk = normalized.substring(start, end).strip();
-            if (!chunk.isEmpty()) {
+            // 重叠窗口落在空白上时，切出的内容可能与上一块完全相同；
+            // 重复块会让向量库里出现重复记录，也会让融合评分被抬高。
+            if (!chunk.isEmpty() && !chunk.equals(lastChunk)) {
                 chunks.add(chunk);
+                lastChunk = chunk;
             }
             if (end >= normalized.length()) {
                 break;
             }
-            int nextStart = Math.max(start + 1, end - overlapChars);
+            int nextStart = Math.max(start + 1, end - overlap);
             start = nextStart;
         }
         return chunks;

@@ -34,12 +34,21 @@ public final class AuthContext {
         return current().userId();
     }
 
-    /** 管理操作鉴权：仅租户所有者与管理员可执行。 */
+    /**
+     * 管理操作鉴权：仅租户所有者与管理员可执行。
+     *
+     * <p>角色以数据库中的成员记录为准，而不是 JWT 里的 role 声明 ——
+     * JWT 里的角色在签发后就是陈旧的：用户被降权后，旧令牌在有效期内
+     * 依然能通过检查（JWT 默认有效期 72 小时）。而且一个用户可能在多个工作空间
+     * 有不同角色，单一的 role 声明本身就表达不了这种按租户区分的权限。
+     */
     public static void requireAdmin() {
-        String role = current().role();
-        if (!"OWNER".equalsIgnoreCase(role) && !"ADMIN".equalsIgnoreCase(role)) {
-            throw ApiException.forbidden("仅租户管理员可执行该操作");
+        AuthenticatedUser user = current();
+        if (user.userId() == null || user.userId().isBlank()) {
+            // 开放 API Key 调用没有具体用户，无法判定租户角色
+            throw ApiException.forbidden("该操作需要用户身份，不能通过开放 API Key 执行");
         }
+        MemberGuard.requireAdminFor(user.tenantId(), user.userId());
     }
 
     public static void clear() {

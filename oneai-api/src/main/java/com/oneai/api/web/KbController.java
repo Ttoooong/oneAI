@@ -190,7 +190,7 @@ public class KbController {
                                            @Valid @RequestBody AddMemberRequest request,
                                            HttpServletRequest servletRequest) {
         return ApiResult.ok(RequestIds.of(servletRequest),
-                memberService.add(AuthContext.tenantId(), kbId, request));
+                memberService.add(AuthContext.tenantId(), kbId, AuthContext.userId(), request));
     }
 
     @PutMapping("/{kbId}/members/{memberId}")
@@ -198,13 +198,14 @@ public class KbController {
                                             @RequestParam String role,
                                             HttpServletRequest servletRequest) {
         return ApiResult.ok(RequestIds.of(servletRequest),
-                memberService.changeRole(AuthContext.tenantId(), kbId, memberId, role));
+                memberService.changeRole(AuthContext.tenantId(), kbId, AuthContext.userId(),
+                        memberId, role));
     }
 
     @DeleteMapping("/{kbId}/members/{memberId}")
     public ApiResult<Void> removeMember(@PathVariable String kbId, @PathVariable String memberId,
                                         HttpServletRequest servletRequest) {
-        memberService.remove(AuthContext.tenantId(), kbId, memberId);
+        memberService.remove(AuthContext.tenantId(), kbId, AuthContext.userId(), memberId);
         return ApiResult.ok(RequestIds.of(servletRequest), null);
     }
 

@@ -16,7 +16,10 @@ import lombok.Setter;
  */
 @Entity
 @Table(name = "oneai_kb_chunk",
-        indexes = @Index(name = "idx_kb_chunk_kb", columnList = "tenant_id,kb_id"))
+        indexes = {
+                @Index(name = "idx_kb_chunk_kb", columnList = "tenant_id,kb_id"),
+                @Index(name = "idx_kb_chunk_document", columnList = "tenant_id,document_id,seq_no")
+        })
 @Getter
 @Setter
 @NoArgsConstructor

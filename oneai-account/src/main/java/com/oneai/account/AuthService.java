@@ -38,11 +38,13 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final AccountSecurityService accountSecurityService;
+    private final AuthRateLimiter rateLimiter;
 
     public AuthService(TenantRepository tenantRepository, UserRepository userRepository,
                        TenantMemberRepository memberRepository, TenantInviteRepository inviteRepository,
                        PasswordEncoder passwordEncoder, JwtService jwtService,
-                       AccountSecurityService accountSecurityService) {
+                       AccountSecurityService accountSecurityService,
+                       AuthRateLimiter rateLimiter) {
         this.tenantRepository = tenantRepository;
         this.userRepository = userRepository;
         this.memberRepository = memberRepository;
@@ -50,6 +52,7 @@ public class AuthService {
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.accountSecurityService = accountSecurityService;
+        this.rateLimiter = rateLimiter;
     }
 
     @Transactional
@@ -105,12 +108,15 @@ public class AuthService {
     @Transactional(readOnly = true)
     public AuthView login(LoginRequest request) {
         String email = request.email().strip().toLowerCase(Locale.ROOT);
-        UserEntity user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new ApiException(
-                        com.oneai.common.error.ErrorType.UNAUTHORIZED, "邮箱或密码错误"));
-        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+        // 先看这个账号是否因为连续失败而被暂时限制
+        rateLimiter.checkAccount(email);
+        UserEntity user = userRepository.findByEmail(email).orElse(null);
+        if (user == null || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+            // 只统计失败：否则知道合法邮箱的人就能把账号锁死
+            rateLimiter.recordFailure(email);
             throw new ApiException(com.oneai.common.error.ErrorType.UNAUTHORIZED, "邮箱或密码错误");
         }
+        rateLimiter.resetFailures(email);
         TenantMemberEntity member = memberRepository.findByUserId(user.getId()).stream()
                 .findFirst()
                 .orElseThrow(() -> ApiException.forbidden("账号未加入任何工作空间"));
