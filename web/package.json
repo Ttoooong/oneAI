@@ -5,8 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite dev",
-    "build": "npm run build:ssr && npm run build:client",
-    "build:ssr": "vite build --ssr server/entry-server.js",
+    "build": "npm run build:client",
     "build:client": "vite build --outDir dist/client",
     "preview": "vite preview",
     "serve": "node server/entry.js",
