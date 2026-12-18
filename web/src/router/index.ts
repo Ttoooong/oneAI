@@ -205,9 +205,8 @@ export function setupRouterGuards(router: ReturnType<typeof createAppRouter>) {
       return true
     }
     if (!getToken()) {
-      // 首次导航必须放行：SSR 阶段没有 localStorage，若在这里跳转，
-      // 服务端渲染的是登录页、客户端解析的是控制台，两边结构不一致会导致水合失败、
-      // DOM 错乱（表现为布局塌陷）。改由页面挂载后再跳转。
+      // 首次导航必须放行：token 在挂载后才从 localStorage 读取，
+      // 这里直接跳转会导致目标页先渲染一帧再被重定向。
       if (!from.name) {
         return true
       }

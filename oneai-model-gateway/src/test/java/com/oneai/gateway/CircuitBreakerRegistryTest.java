@@ -62,4 +62,34 @@ class CircuitBreakerRegistryTest {
         assertThat(registry.state("k")).isEqualTo("OPEN");
         assertThat(registry.allow("k")).isFalse();
     }
+
+    @Test
+    void 中性结果释放半开探测() throws InterruptedException {
+        CircuitBreakerRegistry registry = new CircuitBreakerRegistry(2, 60, 1);
+        registry.recordFailure("k");
+        registry.recordFailure("k");
+        Thread.sleep(1100);
+
+        assertThat(registry.allow("k")).isTrue();
+        // 客户端中途断开：既不算成功也不算失败，但必须放掉探测标记
+        registry.recordNeutral("k");
+
+        assertThat(registry.allow("k")).isTrue();
+    }
+
+    @Test
+    void 半开探测未回传时会在冷却周期后自行恢复() throws InterruptedException {
+        CircuitBreakerRegistry registry = new CircuitBreakerRegistry(2, 60, 1);
+        registry.recordFailure("k");
+        registry.recordFailure("k");
+        Thread.sleep(1100);
+
+        // 探测已发出但没有任何结果回传
+        assertThat(registry.allow("k")).isTrue();
+        assertThat(registry.allow("k")).isFalse();
+
+        // 超过一个冷却周期后应重新放行，而不是永久卡在半开
+        Thread.sleep(1100);
+        assertThat(registry.allow("k")).isTrue();
+    }
 }

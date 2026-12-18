@@ -34,7 +34,9 @@ spring:
 
 oneai:
   security:
-    jwt-secret: ${ONEAI_JWT_SECRET:dev-only-secret-change-in-production-32bytes}
+    # 不提供默认值：生产必须通过环境变量注入自己的密钥。
+    # 仓库里出现过的占位密钥会被 JwtService 拒绝，防止误用导致令牌可被伪造。
+    jwt-secret: ${ONEAI_JWT_SECRET}
     jwt-ttl-hours: ${ONEAI_JWT_TTL_HOURS:72}
   web:
     base-url: ${ONEAI_WEB_BASE_URL:http://localhost:5173}

@@ -1,0 +1,4 @@
+#NOTE: This is a Maven Resolver internal implementation file, its format can be changed without prior notice.
+#Fri Dec 18 09:49:24 CST 2026
+@default-central-https\://repo.maven.apache.org/maven2/.lastUpdated=1797558564374
+https\://repo.maven.apache.org/maven2/.error=Could not transfer artifact org.springframework.boot\:spring-boot-dependencies\:pom\:3.5.16 from/to central (https\://repo.maven.apache.org/maven2)\: Connect to repo.maven.apache.org\:443 [repo.maven.apache.org/104.18.19.12, repo.maven.apache.org/104.18.18.12] failed\: Connect timed out

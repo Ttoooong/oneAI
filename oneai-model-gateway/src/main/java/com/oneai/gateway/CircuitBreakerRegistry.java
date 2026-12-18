@@ -44,6 +44,16 @@ public class CircuitBreakerRegistry {
         breakers.computeIfAbsent(key, ignored -> new Breaker()).failure();
     }
 
+    /**
+     * 记录一次「与上游健康度无关」的结果（例如客户端主动断开）。
+     *
+     * <p>只清掉半开探测标记，不计入失败率：客户端断开不代表上游有问题，
+     * 但如果不清掉，半开探测会一直占着不放，该目标将永久不可用。
+     */
+    public void recordNeutral(String key) {
+        breakers.computeIfAbsent(key, ignored -> new Breaker()).neutral();
+    }
+
     /** 供管理接口与测试观察状态。 */
     public String state(String key) {
         Breaker breaker = breakers.get(key);
@@ -56,6 +66,7 @@ public class CircuitBreakerRegistry {
         private final Deque<Long> successes = new ArrayDeque<>();
         private long openUntil;
         private boolean probing;
+        private long probeStartedNanos;
 
         synchronized boolean allow() {
             long now = System.nanoTime();
@@ -66,9 +77,15 @@ public class CircuitBreakerRegistry {
                 return false;
             }
             if (probing) {
-                return false;
+                // 探测已经发出但没有任何结果回传（例如客户端中途断开）。
+                // 超过一个冷却周期仍未回传就放弃这次探测，避免目标被永久卡在半开。
+                if (now - probeStartedNanos < openNanos) {
+                    return false;
+                }
+                probing = false;
             }
             probing = true;
+            probeStartedNanos = now;
             return true;
         }
 
@@ -78,6 +95,11 @@ public class CircuitBreakerRegistry {
             openUntil = 0;
             probing = false;
             successes.addLast(System.nanoTime());
+        }
+
+        /** 中性结果：不计入失败率，但释放半开探测标记。 */
+        synchronized void neutral() {
+            probing = false;
         }
 
         synchronized void failure() {

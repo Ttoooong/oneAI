@@ -29,6 +29,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -46,6 +48,8 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 public class ModelGatewayController {
+
+    private static final Logger log = LoggerFactory.getLogger(ModelGatewayController.class);
 
     private static final String OBJECT_CHUNK = "chat.completion.chunk";
     private static final String OBJECT_COMPLETION = "chat.completion";
@@ -116,7 +120,14 @@ public class ModelGatewayController {
                         },
                         delta -> writeDelta(output, id, created, modelRef.get(), delta));
             } catch (GatewayClientClosedException ex) {
+                // 客户端断开：上游可能已经消耗了 token，仍要留下计量与审计痕迹。
+                recordFailedChat(tenantId, user.userId(), request, requestId, modelRef.get(),
+                        "客户端已断开连接");
                 return null;
+            } catch (UpstreamUnavailableException ex) {
+                recordFailedChat(tenantId, user.userId(), request, requestId, modelRef.get(),
+                        ex.getMessage());
+                throw ex;
             }
             writeFrame(output, chunk(id, created, execution.model(), null, "stop"));
             writeRaw(output, "data: [DONE]\n\n");
@@ -127,10 +138,17 @@ public class ModelGatewayController {
             return null;
         }
 
-        ChatExecution execution = gatewayChatService.chat(tenantId, request.model(), messages, false,
-                ignored -> {
-                }, ignored -> {
-                });
+        ChatExecution execution;
+        try {
+            execution = gatewayChatService.chat(tenantId, request.model(), messages, false,
+                    ignored -> {
+                    }, ignored -> {
+                    });
+        } catch (UpstreamUnavailableException ex) {
+            recordFailedChat(tenantId, user.userId(), request, requestId, request.model(),
+                    ex.getMessage());
+            throw ex;
+        }
         httpResponse.setHeader(HEADER_MODEL, execution.model());
         usageRecorder.recordChat(tenantId, user.userId(), execution, requestId);
         auditChat(tenantId, user.userId(), execution, requestId);
@@ -279,6 +297,37 @@ public class ModelGatewayController {
                         "completionTokens", execution.completionTokens(),
                         "estimated", execution.estimatedUsage(),
                         "routeAlias", execution.routeAlias() == null ? "" : execution.routeAlias()));
+    }
+
+    /**
+     * 失败调用的兜底计量与审计。
+     *
+     * <p>上游失败时可能已经消耗了 token（流式输出中断尤其如此），如果直接抛出，
+     * 这部分消耗既不计费也没有留痕，会形成「免费且不可见」的调用。
+     * 这里按请求内容估算 token 并落一条用量与审计记录。
+     */
+    private void recordFailedChat(String tenantId, String actorId, ChatCompletionRequest request,
+                                  String requestId, String model, String error) {
+        String modelName = model == null || model.isBlank() ? "unknown" : model;
+        try {
+            int promptTokens = request.messages() == null ? 0
+                    : request.messages().stream()
+                            .filter(message -> message.content() != null)
+                            .mapToInt(message -> TokenCounter.estimate(textOf(message.content())))
+                            .sum();
+            usageRecorder.recordChat(tenantId, actorId, new ChatExecution(
+                    null, modelName, null, null, "", promptTokens, 0, true), requestId);
+        } catch (RuntimeException ex) {
+            log.warn("网关失败调用的用量记录写入失败 model={}", modelName, ex);
+        }
+        try {
+            auditService.record(tenantId, actorId, "gateway.chat.failed", "model", modelName,
+                    requestId, Map.of(
+                            "error", error == null ? "未知错误" : error,
+                            "status", "FAILED"));
+        } catch (RuntimeException ex) {
+            log.warn("网关失败调用的审计写入失败 model={}", modelName, ex);
+        }
     }
 
     private static List<ModelMessage> toMessages(ChatCompletionRequest request) {

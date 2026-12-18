@@ -127,6 +127,9 @@ public class GatewayChatService {
                         candidate.provider().getId(), candidate.definition().getId(), text,
                         promptTokens, TokenCounter.estimate(text), true);
             } catch (GatewayClientClosedException ex) {
+                // 客户端主动断开，不代表上游故障：记中性结果释放半开探测，
+                // 否则该目标会永久卡在半开状态而不可用。
+                circuitBreaker.recordNeutral(breakerKey);
                 throw ex;
             } catch (RuntimeException ex) {
                 circuitBreaker.recordFailure(breakerKey);

@@ -1,14 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!--
+  项目级 Maven 配置。
+
+  不要在这里写死 <localRepository>：那会让构建依赖某台开发机的绝对路径，
+  在容器与 CI 上要么解析失败，要么把依赖缓存写进源码树。
+  默认使用 ~/.m2/repository；需要改本地仓库时用命令行
+  -Dmaven.repo.local=/path/to/repo，或设置环境变量 MAVEN_OPTS="-Dmaven.repo.local=..."。
+-->
 <settings xmlns="http://maven.apache.org/SETTINGS/1.2.0"
           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
           xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">
-  <localRepository>T:/coding/AIAgent/.m2repo</localRepository>
-
   <mirrors>
+    <!--
+      使用中央仓库。原先固定走阿里云镜像，该镜像在部分网络环境不可达，
+      会让全新环境直接构建失败。需要镜像时改本地 ~/.m2/settings.xml。
+    -->
     <mirror>
-      <id>aliyun-public</id>
-      <name>Aliyun Public</name>
-      <url>https://maven.aliyun.com/repository/public</url>
+      <id>central</id>
+      <name>Maven Central</name>
+      <url>https://repo.maven.apache.org/maven2</url>
       <mirrorOf>central</mirrorOf>
     </mirror>
   </mirrors>

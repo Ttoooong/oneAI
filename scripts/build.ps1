@@ -1,15 +1,26 @@
 $ErrorActionPreference = "Continue"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-$mvn = "T:\coding\AIAgent\.tools\apache-maven-3.9.9\bin\mvn.cmd"
-$outFile = "T:\coding\AIAgent\oneai\mvn-out.txt"
-$errFile = "T:\coding\AIAgent\oneai\mvn-err.txt"
+# 路径从脚本自身位置推导，避免写死某台开发机的目录布局
+$root = Split-Path -Parent $PSScriptRoot
+$outFile = Join-Path $root "mvn-out.txt"
+$errFile = Join-Path $root "mvn-err.txt"
+
+# 优先用仓库自带的 Maven Wrapper；没有则回退到 PATH 上的 mvn
+$wrapper = Join-Path $root "mvnw.cmd"
+if (Test-Path $wrapper) {
+    $mvn = $wrapper
+    $mvnArgs = @("-f", (Join-Path $root "pom.xml"), "-B", "package")
+} else {
+    $mvn = "mvn.cmd"
+    $mvnArgs = @("-f", (Join-Path $root "pom.xml"), "-B", "package")
+}
 
 $proc = Start-Process -FilePath $mvn `
-    -ArgumentList "-s", "T:\coding\AIAgent\oneai\.mvn\settings.xml", "-f", "T:\coding\AIAgent\oneai\pom.xml", "-B", "package" `
+    -ArgumentList $mvnArgs `
     -RedirectStandardOutput $outFile `
     -RedirectStandardError $errFile `
-    -WorkingDirectory "T:\coding\AIAgent\oneai" `
+    -WorkingDirectory $root `
     -WindowStyle Hidden `
     -PassThru
 

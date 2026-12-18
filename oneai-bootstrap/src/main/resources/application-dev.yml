@@ -14,7 +14,9 @@ spring:
 
 oneai:
   security:
-    jwt-secret: dev-local-secret-change-me-32bytes-minimum
+    # 本地开发用的固定密钥，长度满足 32 字节要求。
+    # 仅在 dev profile 下生效；生产必须通过 ONEAI_JWT_SECRET 注入。
+    jwt-secret: ${ONEAI_JWT_SECRET:dev-local-secret-change-me-32bytes-minimum}
   ai:
     # 默认用 fake 保证本地离线可跑；需要连真实模型时用 ONEAI_AI_PROVIDER=anthropic 覆盖
     provider: ${ONEAI_AI_PROVIDER:fake}

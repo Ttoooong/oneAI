@@ -5,12 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite dev",
-    "build": "npm run build:ssr && npm run build:client",
-    "build:ssr": "vite build --ssr server/entry-server.js",
+    "build": "npm run build:client",
     "build:client": "vite build --outDir dist/client",
     "preview": "vite preview",
     "serve": "node server/entry.js",
-    "typecheck": "vue-tsc --noEmit"
+    "typecheck": "vue-tsc --noEmit",
+    "test": "node test/proxy-streaming.test.mjs"
   },
   "dependencies": {
     "express": "^4.21.2",
