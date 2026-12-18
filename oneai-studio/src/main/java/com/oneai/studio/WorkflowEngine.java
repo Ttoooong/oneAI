@@ -35,17 +35,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import javax.script.Bindings;
-import javax.script.ScriptEngine;
 import com.oneai.ai.agent.AgentResult;
 import com.oneai.ai.agent.ReActEngine;
 import com.oneai.ai.agent.ToolSpec;
@@ -81,6 +74,7 @@ public class WorkflowEngine {
 
     private static final int MAX_STEPS = 200;
     private static final int NODE_TIMEOUT_SECONDS = 60;
+    private static final int CODE_TIMEOUT_SECONDS = 5;
     private static final int MAX_HTTP_CHARS = 4000;
     private static final int MAX_TEXT_CHARS = 20000;
     private static final Pattern VARIABLE = Pattern.compile("\\{\\{\\s*([A-Za-z0-9_.\\-]+)\\s*}}");
@@ -95,7 +89,7 @@ public class WorkflowEngine {
     private final ObjectStorage objectStorage;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
-    private final ExecutorService codeExecutor;
+    private final JsSandbox codeSandbox;
     private final ToolRegistry toolRegistry;
     private final ObjectProvider<ReActEngine> reActEngineProvider;
     private final AgentRunService agentRunService;
@@ -135,12 +129,7 @@ public class WorkflowEngine {
         this.graphVectorService = graphVectorService;
         this.text2CypherService = text2CypherService;
         this.httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
-        AtomicInteger counter = new AtomicInteger();
-        this.codeExecutor = Executors.newCachedThreadPool(runnable -> {
-            Thread thread = new Thread(runnable, "workflow-code-" + counter.incrementAndGet());
-            thread.setDaemon(true);
-            return thread;
-        });
+        this.codeSandbox = new JsSandbox(CODE_TIMEOUT_SECONDS * 1000L, MAX_TEXT_CHARS);
     }
 
     public WorkflowRunView run(String tenantId, String appId, String input) {
@@ -887,39 +876,38 @@ public class WorkflowEngine {
     }
 
     /**
-     * 代码运行：在受限沙箱里执行 ES5 脚本，脚本需要用 return 返回结果。
-     * 沙箱禁止访问任意 Java 类，并限制执行时长。
+     * 代码运行：在受限沙箱里执行脚本，脚本需要用 return 返回结果。
+     * 沙箱禁止访问任意 Java 类与文件 IO，并硬性限制执行时长。
      */
     private NodeResult runCode(Map<String, Object> cfg, Map<String, String> vars, String input) {
         String code = text(cfg, "code", "").strip();
         if (code.isBlank()) {
             return NodeResult.of(input);
         }
-        Map<String, Object> scope = new HashMap<>(vars);
+        Map<String, String> scope = new LinkedHashMap<>(vars);
         scope.put("input", input);
-        try {
-            Class<?> factoryClass = Class.forName("org.openjdk.nashorn.api.scripting.NashornScriptEngineFactory");
-            Object factory = factoryClass.getDeclaredConstructor().newInstance();
-            ScriptEngine engine = (ScriptEngine) factoryClass
-                    .getMethod("getScriptEngine", Class.forName("org.openjdk.nashorn.api.scripting.ClassFilter"))
-                    .invoke(factory, java.lang.reflect.Proxy.newProxyInstance(
-                            factoryClass.getClassLoader(),
-                            new Class<?>[]{Class.forName("org.openjdk.nashorn.api.scripting.ClassFilter")},
-                            (proxy, method, args) -> false));
-            Bindings bindings = engine.createBindings();
-            bindings.put("input", input);
-            bindings.put("vars", scope);
-            bindings.put("varsJson", objectMapper.writeValueAsString(scope));
-            Future<Object> future = codeExecutor.submit(() -> engine.eval("(function(){\n" + code + "\n})()", bindings));
-            Object result = future.get(5, TimeUnit.SECONDS);
-            return NodeResult.of(result == null ? "" : truncate(String.valueOf(result), MAX_TEXT_CHARS));
-        } catch (ClassNotFoundException ex) {
-            throw ApiException.upstream("当前环境未启用代码运行能力");
-        } catch (Exception ex) {
-            if (ex instanceof ApiException apiException) {
-                throw apiException;
+        Map<String, String> globals = new LinkedHashMap<>();
+        globals.put("input", input);
+        globals.put("varsJson", safeJson(scope));
+        scope.forEach((key, value) -> {
+            // 只有合法的标识符才能作为全局变量暴露，避免与内建名冲突或注入非法名字。
+            if (key.matches("[A-Za-z_$][A-Za-z0-9_$]*")) {
+                globals.put(key, value);
             }
-            throw ApiException.validation("代码执行失败：" + ex.getMessage());
+        });
+        JsSandbox.Result result = codeSandbox.evaluate(code, globals);
+        if (result.timedOut()) {
+            throw ApiException.upstream("代码执行超时（" + CODE_TIMEOUT_SECONDS + " 秒）");
+        }
+        return NodeResult.of(result.output());
+    }
+
+    private String safeJson(Map<String, String> scope) {
+        try {
+            return objectMapper.writeValueAsString(scope);
+        } catch (Exception ex) {
+            log.warn("代码节点变量序列化失败", ex);
+            return "{}";
         }
     }
 

@@ -169,7 +169,7 @@ flowchart LR
 
 - **多租户隔离**：所有业务表带 `tenant_id`；向量检索强制携带租户过滤；跨租户访问统一返回 404
 - **SSE 事件协议**：`citations` → `delta` → `done` / `error`，流式生成不占用数据库事务
-- **代码节点沙箱**：Nashorn ES5 执行，`ClassFilter` 拒绝一切 Java 类访问，5 秒超时与输出截断
+- **代码节点沙箱**：GraalJS 执行，`HostAccess.NONE` + `allowHostClassLookup=false` 拒绝一切 Java 类访问，禁用 `load` / `eval` / `quit`，5 秒硬超时与输出截断
 - **知识图谱引擎**：关系型存储 + 两跳切片展开，内置缺口分析（对象无实例、关系无边）与健康度检查
 - **MCP 标准协议**：支持标准 `initialize` 握手、`Mcp-Session-Id` 会话、JSON 与 SSE 两种响应解析，带健康检查与连续失败降级
 - **Agent ReAct 编排**：多步推理与工具调用（MCP / 内置 / 插件），每步轨迹落库可回放与审计

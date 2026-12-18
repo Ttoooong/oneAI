@@ -37,11 +37,22 @@
       <groupId>com.oneai</groupId>
       <artifactId>oneai-graph</artifactId>
     </dependency>
-    <!-- 代码运行节点使用的 JS 沙箱（ES5），运行时禁止访问任意 Java 类 -->
+    <!--
+      代码运行节点使用的 JS 沙箱。选 GraalJS 而非 Nashorn：
+      Nashorn 的 load()/quit() 不受 ClassFilter 约束，能读取并执行服务器文件、
+      甚至结束 JVM；且线程中断对 Nashorn 无效，超时脚本会持续占用 CPU。
+      GraalJS 允许彻底关闭 IO 与 Java 访问，并能硬中断正在执行的脚本。
+    -->
     <dependency>
-      <groupId>org.openjdk.nashorn</groupId>
-      <artifactId>nashorn-core</artifactId>
-      <version>15.4</version>
+      <groupId>org.graalvm.polyglot</groupId>
+      <artifactId>polyglot</artifactId>
+      <version>${graaljs.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.graalvm.polyglot</groupId>
+      <artifactId>js-community</artifactId>
+      <version>${graaljs.version}</version>
+      <type>pom</type>
     </dependency>
     <!-- 插件市场支持导入 OpenAPI 文档（YAML / JSON） -->
     <dependency>
