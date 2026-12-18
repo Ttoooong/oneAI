@@ -1,0 +1,31 @@
+# 版本控制
+.git
+.gitignore
+
+# 构建产物
+**/target/
+web/dist/
+web/node_modules/
+node_modules/
+
+# 本地依赖缓存与运行期数据
+.m2repo/
+T:/
+data/
+logs/
+*.log
+*.tsbuildinfo
+
+# 文档图片与本地脚本产物
+docs/images/
+mvn-out.txt
+mvn-err.txt
+*-out.txt
+*-err.txt
+target-run.*
+
+# IDE
+.idea/
+.vscode/
+*.iml
+.DS_Store

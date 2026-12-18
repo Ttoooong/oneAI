@@ -2,13 +2,14 @@ services:
   mysql:
     image: mysql:8.0
     environment:
-      MYSQL_ROOT_PASSWORD: root
-      MYSQL_DATABASE: oneai
-      MYSQL_USER: oneai
-      MYSQL_PASSWORD: oneai
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-oneai}
+      MYSQL_USER: ${MYSQL_USER:-oneai}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-oneai}
     command: --default-authentication-plugin=mysql_native_password --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    # 只绑定本机回环，避免数据库直接暴露到公网
     ports:
-      - "3306:3306"
+      - "127.0.0.1:${MYSQL_PORT:-3306}:3306"
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:
@@ -29,11 +30,43 @@ services:
       ETCD_CONFIG_PATH: /milvus/configs/advanced/etcd.yaml
       COMMON_STORAGETYPE: local
     ports:
-      - "19530:19530"
-      - "9091:9091"
+      - "127.0.0.1:${MILVUS_PORT:-19530}:19530"
     volumes:
       - milvus-data:/var/lib/milvus
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+
+  # 应用服务：构建仓库根目录的 Dockerfile
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    environment:
+      ONEAI_DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-oneai}?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&rewriteBatchedStatements=true
+      ONEAI_DB_USER: ${MYSQL_USER:-oneai}
+      ONEAI_DB_PASSWORD: ${MYSQL_PASSWORD:-oneai}
+      ONEAI_MILVUS_URL: http://milvus:19530
+      # 生产部署必须通过环境变量注入自己的密钥；这里不提供默认值，
+      # 缺少时应用会拒绝启动（见 JwtService 的密钥校验）。
+      ONEAI_JWT_SECRET: ${ONEAI_JWT_SECRET:?请设置 ONEAI_JWT_SECRET}
+      ONEAI_AI_PROVIDER: ${ONEAI_AI_PROVIDER:-anthropic}
+      ONEAI_ANTHROPIC_API_KEY: ${ONEAI_ANTHROPIC_API_KEY:-}
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    volumes:
+      - app-data:/app/data
+    depends_on:
+      mysql:
+        condition: service_healthy
+      milvus:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   mysql-data:
   milvus-data:
+  app-data:
