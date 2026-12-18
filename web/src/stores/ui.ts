@@ -49,7 +49,7 @@ const dict: Record<Locale, Record<string, string>> = {
 
 /**
  * 界面偏好：主题与语言。写入 localStorage 并在根节点上应用主题，
- * 刷新后保持一致；SSR 阶段不访问 window。
+ * 刷新后保持一致；服务端不访问 window。
  */
 export const useUiStore = defineStore('ui', {
   state: (): { locale: Locale; theme: Theme } => ({

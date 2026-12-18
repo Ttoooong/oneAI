@@ -134,7 +134,7 @@
 
 ```mermaid
 flowchart LR
-    U[浏览器 / 开放 API] --> W[Web 前端<br/>Vue 3 + Vite SSR]
+    U[浏览器 / 开放 API] --> W[Web 前端<br/>Vue 3 + Vite SPA]
     W --> A[oneai-api<br/>REST / SSE / 鉴权]
     A --> KB[知识库引擎<br/>解析 · 分块 · 检索]
     A --> ST[Studio 编排<br/>工作流 · Agent · MCP · Skills]
@@ -237,7 +237,7 @@ java -jar oneai-bootstrap/target/oneai-bootstrap-0.1.0-SNAPSHOT.jar
 ```bash
 cd web
 npm install
-node server/entry.js            # SSR 服务，端口 5173
+node server/entry.js            # Web 服务（SPA + /api 反向代理），端口 5173
 
 # 另开终端：本地光伏工业 MCP 工具服务（端口 8090）
 node scripts/pv-mcp-server.mjs
@@ -318,7 +318,7 @@ mvn -B test
 端到端脚本（需服务已启动）：
 
 ```powershell
-scripts\verify-web.ps1               # 经 SSR 代理的网页链路
+scripts\verify-web.ps1               # 经 Web 反向代理的网页链路
 scripts\verify-studio.ps1            # 应用、工作流、MCP、技能、Agent
 scripts\verify-workflow-nodes.ps1    # 代码节点、判断器、循环、变量、HTTP、分类器
 scripts\verify-kb.ps1                # 分块、QA 训练、混合检索、分块管理、成员
@@ -333,12 +333,12 @@ oneai/
 ├── oneai-common/  oneai-contract/  oneai-dal/  oneai-ai/
 ├── oneai-kb/  oneai-chat/  oneai-studio/  oneai-graph/  oneai-account/
 ├── oneai-model-gateway/  oneai-api/  oneai-bootstrap/
-├── web/                           # Vue 3 + Vite SSR
+├── web/                           # Vue 3 + Vite SPA
 │   ├── src/views/                 # 页面
 │   ├── src/components/ontology/   # 知识图谱全景画布与面板
 │   ├── src/workflow/              # 工作流节点注册表
 │   ├── src/api/                   # 接口封装（含 SSE 客户端）
-│   └── server/entry.js            # SSR 服务器与 /api 反向代理
+│   └── server/entry.js            # Web 服务与 /api 反向代理
 ├── scripts/
 │   ├── pv-mcp-server.mjs          # 光伏工业领域 MCP 工具服务
 │   └── launch.ps1                 # Windows 一键启动

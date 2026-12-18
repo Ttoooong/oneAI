@@ -60,7 +60,7 @@ interface RequestOptions {
   signal?: AbortSignal
 }
 
-/** 服务端渲染与开发期共用：走同源 /api，由 SSR 服务反向代理到 Java 后端。 */
+/** 走同源 /api，由 web/server/entry.js 反向代理到 Java 后端。 */
 export function apiBaseUrl(): string {
   return '/api/v1'
 }
