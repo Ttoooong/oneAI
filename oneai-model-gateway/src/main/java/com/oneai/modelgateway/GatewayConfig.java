@@ -1,4 +1,4 @@
-package com.oneai.gateway;
+package com.oneai.modelgateway;
 
 import com.oneai.ai.ProviderChatModelFactory;
 import org.springframework.context.annotation.Bean;

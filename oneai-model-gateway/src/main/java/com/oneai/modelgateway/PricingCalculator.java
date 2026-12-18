@@ -1,4 +1,4 @@
-package com.oneai.gateway;
+package com.oneai.modelgateway;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;

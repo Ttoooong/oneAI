@@ -28,7 +28,7 @@ import com.oneai.dal.repo.SkillRepository;
 import com.oneai.dal.repo.UsageRecordRepository;
 import com.oneai.kb.RetrievalService;
 import com.oneai.kb.TextExtractor;
-import com.oneai.storage.ObjectStorage;
+import com.oneai.dal.storage.ObjectStorage;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

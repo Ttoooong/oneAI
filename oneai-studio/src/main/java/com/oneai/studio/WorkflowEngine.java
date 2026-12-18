@@ -17,7 +17,7 @@ import com.oneai.dal.repo.FileRepository;
 import com.oneai.dal.repo.WorkflowRunRepository;
 import com.oneai.kb.RetrievalService;
 import com.oneai.kb.TextExtractor;
-import com.oneai.storage.ObjectStorage;
+import com.oneai.dal.storage.ObjectStorage;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;

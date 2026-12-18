@@ -28,7 +28,7 @@ import com.oneai.dal.repo.KnowledgeBaseRepository;
 import com.oneai.dal.repo.UsageRecordRepository;
 import com.oneai.kb.vector.VectorRecord;
 import com.oneai.kb.vector.VectorStore;
-import com.oneai.storage.ObjectStorage;
+import com.oneai.dal.storage.ObjectStorage;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

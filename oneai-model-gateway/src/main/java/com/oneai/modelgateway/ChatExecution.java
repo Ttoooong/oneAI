@@ -1,4 +1,4 @@
-package com.oneai.gateway;
+package com.oneai.modelgateway;
 
 /**
  * 一次网关调用的结果：实际承接的模型、来源与文本内容。

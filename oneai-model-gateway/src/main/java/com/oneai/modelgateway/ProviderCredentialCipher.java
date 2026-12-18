@@ -1,4 +1,4 @@
-package com.oneai.gateway;
+package com.oneai.modelgateway;
 
 import com.oneai.common.security.CredentialCipher;
 import org.springframework.beans.factory.annotation.Value;

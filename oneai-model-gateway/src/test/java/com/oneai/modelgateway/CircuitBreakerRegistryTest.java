@@ -1,4 +1,4 @@
-package com.oneai.gateway;
+package com.oneai.modelgateway;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

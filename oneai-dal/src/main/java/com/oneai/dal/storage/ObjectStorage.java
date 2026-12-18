@@ -1,4 +1,4 @@
-package com.oneai.storage;
+package com.oneai.dal.storage;
 
 /**
  * 对象存储抽象。实现负责把二进制内容写入可寻址的对象键并可回读。

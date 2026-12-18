@@ -11,7 +11,7 @@ import com.oneai.contract.model.ModelDtos.DefinitionView;
 import com.oneai.contract.model.ModelDtos.ProviderView;
 import com.oneai.contract.model.ModelDtos.RouteView;
 import com.oneai.contract.model.ModelDtos.UpdateProviderRequest;
-import com.oneai.gateway.ModelCatalogService;
+import com.oneai.modelgateway.ModelCatalogService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;

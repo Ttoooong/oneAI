@@ -1,4 +1,4 @@
-package com.oneai.storage;
+package com.oneai.dal.storage;
 
 import com.oneai.common.error.ApiException;
 import java.io.IOException;

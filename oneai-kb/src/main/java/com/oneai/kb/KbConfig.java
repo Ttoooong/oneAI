@@ -1,8 +1,8 @@
 package com.oneai.kb;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.oneai.storage.LocalObjectStorage;
-import com.oneai.storage.ObjectStorage;
+import com.oneai.dal.storage.LocalObjectStorage;
+import com.oneai.dal.storage.ObjectStorage;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;

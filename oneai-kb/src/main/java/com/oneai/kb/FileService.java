@@ -4,7 +4,7 @@ import com.oneai.common.error.ApiException;
 import com.oneai.contract.file.FileDtos.UploadedFileView;
 import com.oneai.dal.entity.FileEntity;
 import com.oneai.dal.repo.FileRepository;
-import com.oneai.storage.ObjectStorage;
+import com.oneai.dal.storage.ObjectStorage;
 import java.time.Instant;
 import java.util.UUID;
 import org.springframework.stereotype.Service;

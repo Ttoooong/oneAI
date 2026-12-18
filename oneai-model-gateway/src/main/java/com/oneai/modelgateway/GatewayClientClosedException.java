@@ -1,4 +1,4 @@
-package com.oneai.gateway;
+package com.oneai.modelgateway;
 
 /**
  * 客户端在流式响应中主动断开。不计入上游失败，也不触发熔断。

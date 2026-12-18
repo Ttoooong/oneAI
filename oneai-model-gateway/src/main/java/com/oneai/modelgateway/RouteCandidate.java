@@ -1,4 +1,4 @@
-package com.oneai.gateway;
+package com.oneai.modelgateway;
 
 import com.oneai.dal.entity.ModelDefinitionEntity;
 import com.oneai.dal.entity.ModelProviderEntity;
